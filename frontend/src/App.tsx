@@ -20,6 +20,8 @@ import {
   Search,
   Sparkles,
   Puzzle,
+  Sun,
+  Moon,
 } from "lucide-react";
 import { api } from "./lib/api";
 import { NovelSummary, Storyboard } from "./lib/types";
@@ -49,6 +51,22 @@ export default function App() {
   const [showNewModal, setShowNewModal] = useState(false);
   const [openFolderPath, setOpenFolderPath] = useState("");
   const [showOpenModal, setShowOpenModal] = useState(false);
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("tolstoy_theme") === "dark";
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", darkMode);
+    try {
+      localStorage.setItem("tolstoy_theme", darkMode ? "dark" : "light");
+    } catch {
+      // ignore
+    }
+  }, [darkMode]);
 
   // New novel form
   const [newTitle, setNewTitle] = useState("");
@@ -212,12 +230,21 @@ export default function App() {
     <div className="flex h-screen overflow-hidden bg-stone-950 text-stone-100">
       {/* Sidebar */}
       <aside className="flex w-60 shrink-0 flex-col border-r border-stone-800/80 bg-stone-950">
-        <div className="flex items-center gap-2 border-b border-stone-800/80 px-4 py-3.5">
-          <BookOpen className="h-5 w-5 text-amber-500" />
-          <div>
-            <div className="text-sm font-bold tracking-tight text-stone-100">Tolstoy</div>
-            <div className="text-[10px] text-stone-500">Director&apos;s Web Novel Studio</div>
+        <div className="flex items-center justify-between border-b border-stone-800/80 px-4 py-3.5">
+          <div className="flex items-center gap-2">
+            <BookOpen className="h-5 w-5 text-amber-500" />
+            <div>
+              <div className="text-sm font-bold tracking-tight text-stone-100">Tolstoy</div>
+              <div className="text-[10px] text-stone-500">Director&apos;s Web Novel Studio</div>
+            </div>
           </div>
+          <button
+            className="btn-ghost p-1.5"
+            title={darkMode ? "Switch to Light Theme" : "Switch to Dark Theme"}
+            onClick={() => setDarkMode((d) => !d)}
+          >
+            {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </button>
         </div>
 
         {/* Novel Switcher */}

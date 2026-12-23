@@ -2,6 +2,36 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  /* Warm paper editorial LIGHT theme (inverted semantic stone scale) */
+  --s-950: 250 248 244; /* #faf8f4 paper canvas */
+  --s-900: 255 255 255; /* #ffffff elevated card */
+  --s-800: 231 226 218; /* #e7e2da hairline border / chip bg */
+  --s-700: 214 207 197; /* #d6cfc5 secondary border */
+  --s-600: 168 162 158; /* #a8a29e subtle icon / placeholder */
+  --s-500: 120 113 108; /* #78716c muted label */
+  --s-400: 87 83 78;    /* #57534e secondary body text */
+  --s-300: 68 64 60;    /* #44403c strong body text */
+  --s-200: 41 37 36;    /* #292524 subheading */
+  --s-100: 28 25 23;    /* #1c1917 primary ink */
+  --s-50: 12 10 9;      /* #0c0a09 deepest ink */
+}
+
+.dark {
+  /* Warm obsidian editorial DARK theme */
+  --s-50: 250 250 249;
+  --s-100: 245 245 244;
+  --s-200: 231 229 228;
+  --s-300: 214 211 209;
+  --s-400: 168 162 158;
+  --s-500: 120 113 108;
+  --s-600: 87 83 78;
+  --s-700: 68 64 60;
+  --s-800: 41 37 36;
+  --s-900: 28 25 23;
+  --s-950: 12 10 9;
+}
+
 @layer base {
   body {
     @apply bg-stone-950 text-stone-100;
@@ -19,6 +49,46 @@
   ::-webkit-scrollbar-thumb:hover {
     @apply bg-stone-700;
   }
+}
+
+/* Crisp light-mode accent contrast tuning */
+html:not(.dark) .text-amber-300,
+html:not(.dark) .text-amber-400 {
+  color: #b45309;
+}
+html:not(.dark) .text-amber-200 {
+  color: #92400e;
+}
+html:not(.dark) .text-emerald-300,
+html:not(.dark) .text-emerald-400 {
+  color: #047857;
+}
+html:not(.dark) .bg-emerald-950 {
+  background-color: #d1fae5;
+}
+html:not(.dark) .bg-red-950,
+html:not(.dark) .bg-red-950\/40,
+html:not(.dark) .bg-red-950\/20 {
+  background-color: #fee2e2;
+}
+html:not(.dark) .text-red-200,
+html:not(.dark) .text-red-300 {
+  color: #b91c1c;
+}
+html:not(.dark) .bg-amber-950\/20,
+html:not(.dark) .bg-amber-950\/30,
+html:not(.dark) .bg-amber-950\/50 {
+  background-color: #fef3c7;
+}
+html:not(.dark) .btn-primary {
+  color: #ffffff;
+  background-color: #b45309;
+}
+html:not(.dark) .btn-primary:hover {
+  background-color: #92400e;
+}
+html:not(.dark) .bg-amber-600\/20 {
+  background-color: #fef3c7;
 }
 
 .input {
