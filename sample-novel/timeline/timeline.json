@@ -1,0 +1,93 @@
+{
+  "calendar": {
+    "name": "Standard Calendar",
+    "era_label": "Year 1",
+    "days_per_year": 365,
+    "months": [
+      "Month 1",
+      "Month 2",
+      "Month 3",
+      "Month 4",
+      "Month 5",
+      "Month 6",
+      "Month 7",
+      "Month 8",
+      "Month 9",
+      "Month 10",
+      "Month 11",
+      "Month 12"
+    ],
+    "countdown_label": "",
+    "countdown_target_day": null
+  },
+  "events": [
+    {
+      "id": "ev_1",
+      "title": "Bond inspected at Saltgate Quay",
+      "description": "",
+      "story_day": 0.0,
+      "story_hour": 21.0,
+      "era": "Year 1",
+      "release_order": 1,
+      "chapter_id": null,
+      "chapter_number": 1,
+      "swimlane": "mara",
+      "character_ids": [
+        "chr_mara"
+      ],
+      "location_id": "loc_harbor",
+      "is_flashback": false
+    },
+    {
+      "id": "ev_2",
+      "title": "Break-in at Vault of Ash",
+      "description": "",
+      "story_day": 1.0,
+      "story_hour": 4.0,
+      "era": "Year 1",
+      "release_order": 2,
+      "chapter_id": null,
+      "chapter_number": 2,
+      "swimlane": "mara",
+      "character_ids": [
+        "chr_mara"
+      ],
+      "location_id": "loc_archive",
+      "is_flashback": false
+    },
+    {
+      "id": "ev_3",
+      "title": "Summons to High Lantern Spire",
+      "description": "",
+      "story_day": 2.0,
+      "story_hour": 9.0,
+      "era": "Year 1",
+      "release_order": 3,
+      "chapter_id": null,
+      "chapter_number": 3,
+      "swimlane": "hale",
+      "character_ids": [
+        "chr_mara",
+        "chr_hale"
+      ],
+      "location_id": "loc_spire",
+      "is_flashback": false
+    }
+  ],
+  "causal_edges": [
+    {
+      "id": "csl_30a91dd012",
+      "from_event_id": "ev_1",
+      "to_event_id": "ev_2",
+      "relation": "causes",
+      "notes": "The forged stamp pushes Mara into the vault."
+    },
+    {
+      "id": "csl_ebd3d084ae",
+      "from_event_id": "ev_2",
+      "to_event_id": "ev_3",
+      "relation": "causes",
+      "notes": "The missing folio corner triggers Hale's summons."
+    }
+  ]
+}

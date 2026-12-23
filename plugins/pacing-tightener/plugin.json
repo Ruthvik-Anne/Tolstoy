@@ -1,0 +1,33 @@
+{
+  "id": "pacing-tightener",
+  "name": "Pacing & Filter-Word Tightener",
+  "version": "1.0.0",
+  "author": "Tolstoy Core",
+  "description": "Flags distancing filter words (saw, heard, noticed, realized) and adds a Spark action to tighten close-third prose.",
+  "capabilities": ["linter", "spark_action"],
+  "enabled": true,
+  "banned_phrases": ["suddenly", "for some reason"],
+  "lint_rules": [
+    {
+      "id": "filter_words",
+      "name": "Filter Word Distancing",
+      "pattern": "\\b(?:saw|heard|noticed|realized|watched)\\s+(?:that\\s+)?(?:a|the|he|she|they|it)\\b",
+      "severity": "info",
+      "message": "Consider removing filter words to pull the reader closer into POV."
+    },
+    {
+      "id": "adverb_stack",
+      "name": "Adverb Stack",
+      "pattern": "\\b\\w+ly\\s+\\w+ly\\b",
+      "severity": "warning",
+      "message": "Stacked -ly adverbs detected; tighten with a stronger verb."
+    }
+  ],
+  "spark_actions": [
+    {
+      "id": "cut_filters",
+      "label": "Cut Filter Words",
+      "directive": "Remove distancing filter words (saw, heard, noticed, realized, felt) and render sensations directly through the POV."
+    }
+  ]
+}

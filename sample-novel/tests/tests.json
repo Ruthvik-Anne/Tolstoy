@@ -1,0 +1,86 @@
+[
+  {
+    "id": "builtin_life",
+    "name": "Dead/Absent Character Continuity",
+    "category": "life",
+    "description": "Flags characters marked dead, unconscious, or missing who appear active in a later chapter.",
+    "rule_type": "builtin",
+    "pattern": "",
+    "applies_from_chapter": 1,
+    "applies_to_chapter": null,
+    "severity": "error",
+    "enabled": true
+  },
+  {
+    "id": "builtin_knowledge",
+    "name": "Knowledge Leak Check",
+    "category": "knowledge",
+    "description": "Flags characters referencing secrets learned in a later chapter.",
+    "rule_type": "builtin",
+    "pattern": "",
+    "applies_from_chapter": 1,
+    "applies_to_chapter": null,
+    "severity": "error",
+    "enabled": true
+  },
+  {
+    "id": "builtin_unlock",
+    "name": "Skill Unlock Continuity",
+    "category": "unlock",
+    "description": "Flags skills used before their recorded unlock chapter.",
+    "rule_type": "builtin",
+    "pattern": "",
+    "applies_from_chapter": 1,
+    "applies_to_chapter": null,
+    "severity": "error",
+    "enabled": true
+  },
+  {
+    "id": "builtin_rank",
+    "name": "Rank Regression Check",
+    "category": "rank",
+    "description": "Flags silent rank drops without an explicit reason or sealing event.",
+    "rule_type": "builtin",
+    "pattern": "",
+    "applies_from_chapter": 1,
+    "applies_to_chapter": null,
+    "severity": "warning",
+    "enabled": true
+  },
+  {
+    "id": "builtin_travel",
+    "name": "Travel Time Feasibility",
+    "category": "travel",
+    "description": "Checks travel between locations against timeline day gaps and location graph distances.",
+    "rule_type": "builtin",
+    "pattern": "",
+    "applies_from_chapter": 1,
+    "applies_to_chapter": null,
+    "severity": "error",
+    "enabled": true
+  },
+  {
+    "id": "builtin_inventory",
+    "name": "Resource / Inventory Overdraft",
+    "category": "inventory",
+    "description": "Flags negative resource balances across progress deltas.",
+    "rule_type": "builtin",
+    "pattern": "",
+    "applies_from_chapter": 1,
+    "applies_to_chapter": null,
+    "severity": "warning",
+    "enabled": true
+  },
+  {
+    "id": "builtin_mice",
+    "name": "MICE Nesting Order",
+    "category": "mice",
+    "description": "Checks that Milieu/Inquiry/Character/Event threads close in proper LIFO nesting order.",
+    "rule_type": "builtin",
+    "pattern": "",
+    "applies_from_chapter": 1,
+    "applies_to_chapter": null,
+    "severity": "warning",
+    "enabled": true
+  }
+]

@@ -13,6 +13,8 @@ build/
 .vite/
 
 # Local config, secrets & runtime DB
+.tolstoy/
+screenshots/
 .env
 .env.*
 !.env.example

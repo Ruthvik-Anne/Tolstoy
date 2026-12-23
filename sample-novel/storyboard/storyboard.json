@@ -1,0 +1,106 @@
+{
+  "volumes": [
+    {
+      "id": "vol_1",
+      "title": "Volume I: Black Ink",
+      "summary": "Opening mystery arc.",
+      "order": 0
+    }
+  ],
+  "arcs": [
+    {
+      "id": "arc_1",
+      "volume_id": "vol_1",
+      "title": "The Year-9 Ledger",
+      "summary": "Uncovering who forged the harbor seal.",
+      "order": 0
+    }
+  ],
+  "chapters": [
+    {
+      "id": "ch_s01",
+      "number": 1,
+      "title": "Salt and Wax",
+      "arc_id": "arc_1",
+      "volume_id": "vol_1",
+      "status": "approved",
+      "brief": "Mara inspects a debtor's harbor contract at Saltgate Quay and discovers a forged guild stamp.",
+      "pov_character_id": "chr_mara",
+      "location_id": "loc_harbor",
+      "present_character_ids": [
+        "chr_mara"
+      ],
+      "mode": "scene",
+      "tension": 6,
+      "cliffhanger_tag": "clue_drop",
+      "hook_note": "",
+      "story_day": 0.0,
+      "story_hour": 0.0,
+      "release_order": 1,
+      "word_count": 182,
+      "regression_status": "pass",
+      "regression_issues": 0,
+      "ai_tell_score": 0,
+      "locked_spans": [],
+      "scenes": [],
+      "updated_at": "2026-12-23T13:57:40.240118+00:00"
+    },
+    {
+      "id": "ch_s02",
+      "number": 2,
+      "title": "The Dry Vault",
+      "arc_id": "arc_1",
+      "volume_id": "vol_1",
+      "status": "in_review",
+      "brief": "Mara slips into the Vault of Ash, uses Margin Sight on the Year-9 index, and escapes before curfew.",
+      "pov_character_id": "chr_mara",
+      "location_id": "loc_archive",
+      "present_character_ids": [
+        "chr_mara"
+      ],
+      "mode": "scene",
+      "tension": 8,
+      "cliffhanger_tag": "near_capture",
+      "hook_note": "",
+      "story_day": 0.5,
+      "story_hour": 0.0,
+      "release_order": 2,
+      "word_count": 149,
+      "regression_status": "pass",
+      "regression_issues": 0,
+      "ai_tell_score": 0,
+      "locked_spans": [],
+      "scenes": [],
+      "updated_at": "2026-12-23T13:57:40.240135+00:00"
+    },
+    {
+      "id": "ch_s03",
+      "number": 3,
+      "title": "A Dead Man's Rent",
+      "arc_id": "arc_1",
+      "volume_id": "vol_1",
+      "status": "brief",
+      "brief": "Warden Hale demands the annex by morning; Mara finds his death certificate stamped by the old guild.",
+      "pov_character_id": "chr_mara",
+      "location_id": "loc_spire",
+      "present_character_ids": [
+        "chr_mara",
+        "chr_hale"
+      ],
+      "mode": "hybrid",
+      "tension": 9,
+      "cliffhanger_tag": "reversal",
+      "hook_note": "",
+      "story_day": 2.0,
+      "story_hour": 0.0,
+      "release_order": 3,
+      "word_count": 0,
+      "regression_status": "untested",
+      "regression_issues": 0,
+      "ai_tell_score": 0,
+      "locked_spans": [],
+      "scenes": [],
+      "updated_at": "2026-12-23T13:57:40.240145+00:00"
+    }
+  ]
+}

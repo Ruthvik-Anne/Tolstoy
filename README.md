@@ -11,6 +11,18 @@
 
 See [plan.md](./plan.md) for the full architecture and phased implementation plan.
 
+## Quick Start
+
+```bash
+./setup.sh    # Provisions Python backend (uv) & builds React frontend
+./tolstoy     # Launches Tolstoy at http://localhost:8000
+```
+
+Run backend tests:
+```bash
+cd backend && .venv/bin/pytest
+```
+
 ## License
 
 Tolstoy is **dual-licensed**:

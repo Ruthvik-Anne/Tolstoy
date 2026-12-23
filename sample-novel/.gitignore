@@ -1,0 +1,12 @@
+# Tolstoy internal novel repo ignores
+.tolstoy/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite*
+*.bak
+*.tmp
+.env
+.env.*
+.DS_Store
+Thumbs.db

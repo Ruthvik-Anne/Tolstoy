@@ -1,0 +1,81 @@
+{
+  "mice_threads": [
+    {
+      "id": "mice_1",
+      "type": "inquiry",
+      "title": "Who forged the Year-9 transit bond?",
+      "description": "",
+      "opened_chapter": 1,
+      "closed_chapter": null,
+      "status": "open"
+    },
+    {
+      "id": "mice_2",
+      "type": "character",
+      "title": "Mara learns she cannot shoulder the debt alone",
+      "description": "",
+      "opened_chapter": 1,
+      "closed_chapter": null,
+      "status": "progressing"
+    }
+  ],
+  "promises": [
+    {
+      "id": "prp_1",
+      "title": "The Iron Awl",
+      "promise_text": "Unlacquered iron breaks any memory seal.",
+      "planted_chapter": 1,
+      "progress_chapters": [
+        2
+      ],
+      "payoff_chapter": null,
+      "status": "progressing"
+    },
+    {
+      "id": "prp_2",
+      "title": "Warden Hale's rent receipts",
+      "promise_text": "Why does he pay in pre-fire silver?",
+      "planted_chapter": 1,
+      "progress_chapters": [],
+      "payoff_chapter": null,
+      "status": "promised"
+    }
+  ],
+  "try_fail_cycles": [
+    {
+      "id": "tfc_1",
+      "goal": "Read the Year-9 folio cleanly",
+      "chapter_number": 2,
+      "outcome": "yes_but",
+      "notes": "Gets the torn index corner, injures wrist."
+    }
+  ],
+  "open_threads": [
+    {
+      "id": "thr_1",
+      "title": "Carriage lantern at Saltgate Quay",
+      "description": "Who arrived silently during curfew?",
+      "opened_chapter": 1,
+      "last_touched_chapter": 1,
+      "urgency": 7,
+      "resolved": false,
+      "keywords": [
+        "lantern",
+        "carriage"
+      ]
+    },
+    {
+      "id": "thr_2",
+      "title": "Missing brother's north ship",
+      "description": "Where did the transfer order actually send him?",
+      "opened_chapter": 1,
+      "last_touched_chapter": 1,
+      "urgency": 8,
+      "resolved": false,
+      "keywords": [
+        "brother",
+        "ship"
+      ]
+    }
+  ]
+}

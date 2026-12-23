@@ -1,0 +1,168 @@
+{
+  "locations": [
+    {
+      "id": "loc_harbor",
+      "name": "Saltgate Quay",
+      "region": "Lower Ward",
+      "climate": "Foggy, briny",
+      "description": "Timber piers rotting over black tidal canals where courier skiffs dock before curfew.",
+      "sensory_texture": [
+        "wet rope",
+        "coal smoke",
+        "tarred oak",
+        "gull cries"
+      ],
+      "controlling_faction_id": null,
+      "trigger_keywords": [
+        "quay",
+        "harbor",
+        "pier",
+        "saltgate"
+      ]
+    },
+    {
+      "id": "loc_archive",
+      "name": "Vault of Ash",
+      "region": "Central Tier",
+      "climate": "Dry, cold",
+      "description": "Subterranean stone library holding three centuries of waxed tax ledgers and memory seals.",
+      "sensory_texture": [
+        "iron dust",
+        "stale beeswax",
+        "chilled slate"
+      ],
+      "controlling_faction_id": null,
+      "trigger_keywords": [
+        "vault",
+        "archive",
+        "ledger hall"
+      ]
+    },
+    {
+      "id": "loc_spire",
+      "name": "High Lantern Spire",
+      "region": "Crown District",
+      "climate": "Windy",
+      "description": "The warden's basalt tower overlooking every canal bridge in the city.",
+      "sensory_texture": [
+        "ozone",
+        "slate wind",
+        "brass bells"
+      ],
+      "controlling_faction_id": null,
+      "trigger_keywords": [
+        "spire",
+        "lantern tower",
+        "basalt"
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "edg_7c5d869a68",
+      "from_location_id": "loc_harbor",
+      "to_location_id": "loc_archive",
+      "distance_km": 4.5,
+      "travel_mode": "foot",
+      "travel_days": 0.25,
+      "bidirectional": true,
+      "notes": ""
+    },
+    {
+      "id": "edg_f3f3760ba7",
+      "from_location_id": "loc_archive",
+      "to_location_id": "loc_spire",
+      "distance_km": 12.0,
+      "travel_mode": "carriage",
+      "travel_days": 0.5,
+      "bidirectional": true,
+      "notes": ""
+    },
+    {
+      "id": "edg_7c0c740eca",
+      "from_location_id": "loc_harbor",
+      "to_location_id": "loc_spire",
+      "distance_km": 16.0,
+      "travel_mode": "skiff",
+      "travel_days": 1.0,
+      "bidirectional": true,
+      "notes": ""
+    }
+  ],
+  "factions": [
+    {
+      "id": "fac_ink",
+      "name": "The Sealwright Guild",
+      "agenda": "Monopolize memory-binding ink and bury the Year-9 fire.",
+      "power_level": 8,
+      "territory": "Central Tier",
+      "allies": [],
+      "enemies": [],
+      "trigger_keywords": [
+        "guild",
+        "sealwright"
+      ]
+    },
+    {
+      "id": "fac_tide",
+      "name": "Canal Brokers",
+      "agenda": "Sell forged transit papers to debtors fleeing the wards.",
+      "power_level": 5,
+      "territory": "Lower Ward",
+      "allies": [],
+      "enemies": [],
+      "trigger_keywords": [
+        "brokers",
+        "canal"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "id": "rul_iron",
+      "title": "Iron Cancels Ink",
+      "layer": "hard_invariant",
+      "description": "Unlacquered iron breaks any active memory seal on direct contact.",
+      "keywords": [
+        "iron",
+        "seal"
+      ],
+      "always_include": true
+    },
+    {
+      "id": "rul_price",
+      "title": "Memory Toll",
+      "layer": "hard_invariant",
+      "description": "Reading a sealed ledger costs the reader one short sensory memory unless grounded with ash salt.",
+      "keywords": [
+        "toll",
+        "ash salt"
+      ],
+      "always_include": true
+    },
+    {
+      "id": "rul_curfew",
+      "title": "Canal Curfew",
+      "layer": "soft_norm",
+      "description": "No skiff may ring its brass bell after the third harbor watch.",
+      "keywords": [
+        "curfew",
+        "bell"
+      ],
+      "always_include": false
+    }
+  ],
+  "items": [
+    {
+      "id": "itm_key",
+      "name": "Notched Iron Awl",
+      "description": "A pocket awl stolen from the guild bindery.",
+      "owner_character_id": "chr_mara",
+      "location_id": null,
+      "significance": "Breaks low-grade wax seals silently.",
+      "trigger_keywords": [
+        "awl"
+      ]
+    }
+  ]
+}

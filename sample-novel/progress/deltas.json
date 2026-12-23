@@ -1,0 +1,59 @@
+[
+  {
+    "id": "prg_1",
+    "character_id": "chr_mara",
+    "chapter_number": 1,
+    "story_day": 0.0,
+    "summary": "Starting state at Saltgate Quay.",
+    "rank_change": "Copyist",
+    "rank_numeric_delta": 1,
+    "rank_reason": "",
+    "skills_unlocked": [
+      "Margin Sight"
+    ],
+    "skills_lost": [],
+    "resource_deltas": {
+      "silver": 14.0,
+      "ash_salt": 2.0
+    },
+    "fatigue_delta": 0.0,
+    "arc_momentum_delta": 0.0,
+    "injury_added": null,
+    "injuries_healed": [],
+    "status_change": null,
+    "location_id": null,
+    "knowledge_added": [],
+    "trait_updates": {}
+  },
+  {
+    "id": "prg_2",
+    "character_id": "chr_mara",
+    "chapter_number": 2,
+    "story_day": 0.5,
+    "summary": "Sprained wrist escaping the lower vault.",
+    "rank_change": null,
+    "rank_numeric_delta": 0,
+    "rank_reason": "",
+    "skills_unlocked": [],
+    "skills_lost": [],
+    "resource_deltas": {
+      "silver": -4.0
+    },
+    "fatigue_delta": 3.0,
+    "arc_momentum_delta": 0.0,
+    "injury_added": {
+      "id": "inj_wrist",
+      "description": "Bruised right wrist",
+      "severity": "minor",
+      "incurred_chapter": 2,
+      "incurred_day": 0.5,
+      "recovery_days": 3.0,
+      "healed": false
+    },
+    "injuries_healed": [],
+    "status_change": null,
+    "location_id": null,
+    "knowledge_added": [],
+    "trait_updates": {}
+  }
+]

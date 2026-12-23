@@ -1,0 +1,32 @@
+{
+  "dictionary": "US",
+  "preferred_spellings": {
+    "grey": "gray",
+    "seal-wright": "Sealwright"
+  },
+  "capitalization_rules": [],
+  "punctuation_rules": [],
+  "voice_anchors": [
+    "Close third-person anchored strictly to Mara's tactile observations.",
+    "Vary crisp 5-8 word action beats with longer atmospheric sentences.",
+    "Use physical leaks instead of naming emotions directly."
+  ],
+  "banned_cliches": [
+    "delve",
+    "testament",
+    "tapestry",
+    "beacon",
+    "shadows danced",
+    "heart skipped a beat",
+    "shiver down",
+    "breath she didn't know",
+    "breath he didn't know",
+    "couldn't help but",
+    "symphony of",
+    "kaleidoscope"
+  ],
+  "feedback_memory": [
+    "Keep harbor metaphors grounded in tar, salt, iron, and paper."
+  ],
+  "max_em_dashes_per_1000_words": 6
+}

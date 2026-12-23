@@ -1,0 +1,21 @@
+{
+  "id": "nvl_sample01",
+  "title": "The Inkward Chronicle",
+  "subtitle": "Sample Starter Novel",
+  "author": "Tolstoy Starter",
+  "genre": "Gaslamp Progression Mystery",
+  "premise": "A disgraced archivist discovers the city's ledger seals rewrite memory, and the warden paying her rent is already listed as dead.",
+  "tone": "Crisp, tactile, wry close-third with tight pacing and sharp chapter hooks.",
+  "narrative_shape": "mystery_thriller",
+  "has_power_system": true,
+  "target_chapter_words": 1800,
+  "release_cadence": "daily",
+  "created_at": "2026-12-23T13:57:40.215289+00:00",
+  "updated_at": "2026-12-23T13:57:40.215998+00:00",
+  "tags": [
+    "sample",
+    "mystery",
+    "gaslamp",
+    "progression"
+  ]
+}

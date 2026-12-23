@@ -1,0 +1,33 @@
+{
+  "id": "litrpg-stat-guard",
+  "name": "LitRPG Stat-Box Guard",
+  "version": "1.0.0",
+  "author": "Tolstoy Community",
+  "description": "Keeps progression/LitRPG system notifications consistent across chapters ([Level] vs [LVL] drift, double brackets).",
+  "capabilities": ["linter", "spark_action"],
+  "enabled": false,
+  "banned_phrases": [],
+  "lint_rules": [
+    {
+      "id": "lvl_abbrev",
+      "name": "Inconsistent [LVL] Abbreviation",
+      "pattern": "\\[\\s*LVL\\s*[:\\d]",
+      "severity": "warning",
+      "message": "Use consistent '[Level]' formatting instead of '[LVL]' inside system notifications."
+    },
+    {
+      "id": "empty_brackets",
+      "name": "Empty System Bracket",
+      "pattern": "\\[\\s*\\]",
+      "severity": "error",
+      "message": "Empty system notification bracket detected."
+    }
+  ],
+  "spark_actions": [
+    {
+      "id": "polish_system_box",
+      "label": "Polish System Box",
+      "directive": "Format any game/system notification inside crisp, consistent square brackets with concise numeric stats."
+    }
+  ]
+}

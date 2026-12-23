@@ -1,0 +1,113 @@
+[
+  {
+    "id": "chr_mara",
+    "name": "Mara Voss",
+    "aliases": [
+      "Voss"
+    ],
+    "role": "protagonist",
+    "summary": "Disgraced archivist paying off her brother's harbor debt with illicit seal repairs.",
+    "status": "alive",
+    "status_changed_chapter": null,
+    "current_location_id": "loc_harbor",
+    "ghost": "Signed the transfer order that put her brother on the north ship.",
+    "wound": "Believes every rule exists to trap the people who read it closely.",
+    "lie": "If she balances the ledger alone, nobody else gets hurt.",
+    "truth": "Some debts can only be broken by dragging witnesses into the light.",
+    "want": "Buy back her brother's harbor contract.",
+    "need": "Stop protecting the guild's silence.",
+    "voice_quirks": [
+      "Dry one-liners",
+      "Measures trust in ink and coin"
+    ],
+    "subtext_rules": [
+      "Checks her left cuff whenever she lies"
+    ],
+    "physical": {
+      "eye_color": "gray",
+      "hair": "short dark",
+      "build": "compact",
+      "scars": [
+        "thin burn across left thumb"
+      ],
+      "clothing_default": "oilskin coat",
+      "other": {}
+    },
+    "knowledge": [
+      {
+        "id": "k_1",
+        "fact": "The harbor contract bears a forged Sealwright stamp.",
+        "keywords": [
+          "forged stamp"
+        ],
+        "truth_status": "true",
+        "learned_in_chapter": 1,
+        "source": "inspection"
+      },
+      {
+        "id": "k_2",
+        "fact": "Warden Hale died during the Year-9 fire.",
+        "keywords": [
+          "warden hale died"
+        ],
+        "truth_status": "true",
+        "learned_in_chapter": 3,
+        "source": "buried annex"
+      }
+    ],
+    "relationships": [
+      {
+        "target_character_id": "chr_hale",
+        "label": "wary debtor",
+        "trust": -3,
+        "tension": 8,
+        "notes": "Pays her rent.",
+        "since_chapter": 1
+      }
+    ],
+    "trigger_keywords": [
+      "mara",
+      "voss"
+    ],
+    "always_include": true
+  },
+  {
+    "id": "chr_hale",
+    "name": "Warden Hale",
+    "aliases": [
+      "Hale",
+      "the Warden"
+    ],
+    "role": "antagonist",
+    "summary": "Impeccable landlord and guild auditor who never leaves a footprint in ledger dust.",
+    "status": "alive",
+    "status_changed_chapter": null,
+    "current_location_id": "loc_spire",
+    "ghost": "",
+    "wound": "",
+    "lie": "",
+    "truth": "",
+    "want": "Recover the Year-9 annex before the Canal Brokers copy it.",
+    "need": "Face the cost of his own signature.",
+    "voice_quirks": [
+      "Polite clipped sentences",
+      "Uses ledger metaphors"
+    ],
+    "subtext_rules": [],
+    "physical": {
+      "eye_color": "amber",
+      "hair": "silver",
+      "build": "tall",
+      "scars": [],
+      "clothing_default": "slate frock coat",
+      "other": {}
+    },
+    "knowledge": [],
+    "relationships": [],
+    "trigger_keywords": [
+      "hale",
+      "warden"
+    ],
+    "always_include": false
+  }
+]

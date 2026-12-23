@@ -1,0 +1,52 @@
+[
+  {
+    "id": "sys_ink",
+    "name": "Inkcraft",
+    "description": "Binding memories and legal oaths into wet iron-gall ink.",
+    "ranks": [
+      "Apprentice",
+      "Copyist",
+      "Sealwright",
+      "Arch-Warden"
+    ],
+    "scaling_curve": "Low tiers bind single sentences; higher tiers bind districts and bloodlines.",
+    "hard_limits": [
+      "Iron cancels active seals instantly.",
+      "Never more than one major seal per heartbeat."
+    ],
+    "skills": [
+      {
+        "id": "sk_trace",
+        "name": "Margin Sight",
+        "description": "Read faint erased drafts under fresh ink.",
+        "min_rank_numeric": 1,
+        "prerequisites": [],
+        "cost": "Minor headache",
+        "cooldown": "10 min",
+        "counters": [],
+        "hard_limit": "",
+        "keywords": [
+          "margin sight"
+        ]
+      },
+      {
+        "id": "sk_veil",
+        "name": "Ash Veil",
+        "description": "Blur one witness's short-term recall for twenty seconds.",
+        "min_rank_numeric": 2,
+        "prerequisites": [
+          "Margin Sight"
+        ],
+        "cost": "One sour taste memory",
+        "cooldown": "1 hour",
+        "counters": [
+          "iron pin"
+        ],
+        "hard_limit": "Fails against trained wardens.",
+        "keywords": [
+          "ash veil"
+        ]
+      }
+    ]
+  }
+]

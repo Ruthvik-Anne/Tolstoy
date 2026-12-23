@@ -1,0 +1,138 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+from app.engines.context_compiler import estimate_tokens
+from app.models.schemas import AppSettings, CostEstimate, SpendRecord
+
+# Approximate USD per 1M tokens (input, output)
+PRICING_PER_1M: dict[str, tuple[float, float]] = {
+    "ollama": (0.0, 0.0),
+    "gpt-4o-mini": (0.15, 0.60),
+    "gpt-4o": (2.50, 10.00),
+    "claude-sonnet": (3.00, 15.00),
+    "claude-haiku": (0.80, 4.00),
+    "gemini-2.5-flash": (0.15, 0.60),
+    "gemini-2.5-pro": (1.25, 10.00),
+    "gemini-2.0-flash": (0.10, 0.40),
+    "llama-v3p3-70b": (0.20, 0.60),
+    "llama-3.3-70b": (0.20, 0.88),
+    "deepseek": (0.14, 0.28),
+}
+
+
+def get_model_pricing(provider_id: str, model: str) -> tuple[float, float]:
+    if provider_id == "ollama":
+        return (0.0, 0.0)
+    ml = model.lower()
+    for key, price in PRICING_PER_1M.items():
+        if key in ml:
+            return price
+    # Conservative default for unknown cloud model
+    return (0.50, 1.50)
+
+
+def compute_cost_usd(
+    provider_id: str,
+    model: str,
+    input_tokens: int,
+    output_tokens: int,
+    cached_tokens: int = 0,
+) -> tuple[float, float]:
+    in_price, out_price = get_model_pricing(provider_id, model)
+    billable_in = max(0, input_tokens - cached_tokens)
+    # Prompt caching typically gives ~75% discount on cached tokens
+    cost = (billable_in * in_price + cached_tokens * in_price * 0.25 + output_tokens * out_price) / 1_000_000
+    savings = (cached_tokens * in_price * 0.75) / 1_000_000
+    return (round(cost, 6), round(savings, 6))
+
+
+def estimate_run_cost(
+    settings: AppSettings,
+    role: str,
+    prompt_text: str,
+    cached_prefix_text: str = "",
+    chapter_id: str = "",
+    novel_id: str = "",
+    estimated_output_tokens: int = 1200,
+) -> CostEstimate:
+    routing = settings.routing.get(role) or settings.routing["writer"]
+    provider_id = routing.provider_id
+    model = routing.model
+    if settings.economy_mode and provider_id != "ollama":
+        # Economy mode suggests lower-cost defaults when estimating
+        estimated_output_tokens = min(estimated_output_tokens, 1000)
+
+    input_tokens = estimate_tokens(prompt_text) + estimate_tokens(cached_prefix_text)
+    cached_tokens = estimate_tokens(cached_prefix_text)
+    est_cost, savings = compute_cost_usd(provider_id, model, input_tokens, estimated_output_tokens, cached_tokens)
+
+    today = datetime.now(UTC).date().isoformat()
+    daily_spend = sum(r.cost_usd for r in settings.spend_log if r.timestamp.startswith(today))
+    chapter_spend = sum(
+        r.cost_usd for r in settings.spend_log if chapter_id and r.chapter_id == chapter_id and r.novel_id == novel_id
+    )
+
+    within = True
+    warning = ""
+    if daily_spend + est_cost > settings.daily_spend_cap_usd:
+        within = False
+        warning = f"Daily spend cap (${settings.daily_spend_cap_usd:.2f}) would be exceeded (spent today: ${daily_spend:.4f})."
+    elif chapter_id and chapter_spend + est_cost > settings.per_chapter_spend_cap_usd:
+        within = False
+        warning = f"Per-chapter cap (${settings.per_chapter_spend_cap_usd:.2f}) would be exceeded (chapter spend: ${chapter_spend:.4f})."
+
+    return CostEstimate(
+        role=role,
+        provider_id=provider_id,
+        model=model,
+        input_tokens=input_tokens,
+        cached_tokens=cached_tokens,
+        estimated_output_tokens=estimated_output_tokens,
+        estimated_cost_usd=est_cost,
+        estimated_savings_usd=savings,
+        within_caps=within,
+        cap_warning=warning,
+    )
+
+
+def summarize_spend(settings: AppSettings) -> dict:
+    today = datetime.now(UTC).date().isoformat()
+    total = sum(r.cost_usd for r in settings.spend_log)
+    today_total = sum(r.cost_usd for r in settings.spend_log if r.timestamp.startswith(today))
+    total_tokens = sum(r.input_tokens + r.output_tokens for r in settings.spend_log)
+    total_cached = sum(r.cached_tokens for r in settings.spend_log)
+    return {
+        "total_usd": round(total, 6),
+        "today_usd": round(today_total, 6),
+        "daily_cap_usd": settings.daily_spend_cap_usd,
+        "per_chapter_cap_usd": settings.per_chapter_spend_cap_usd,
+        "total_tokens": total_tokens,
+        "total_cached_tokens": total_cached,
+        "call_count": len(settings.spend_log),
+        "economy_mode": settings.economy_mode,
+    }
+
+
+def make_spend_record(
+    novel_id: str,
+    chapter_id: str,
+    role: str,
+    provider_id: str,
+    model: str,
+    input_tokens: int,
+    output_tokens: int,
+    cached_tokens: int = 0,
+) -> SpendRecord:
+    cost, _ = compute_cost_usd(provider_id, model, input_tokens, output_tokens, cached_tokens)
+    return SpendRecord(
+        novel_id=novel_id,
+        chapter_id=chapter_id,
+        role=role,
+        provider_id=provider_id,
+        model=model,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        cached_tokens=cached_tokens,
+        cost_usd=cost,
+    )

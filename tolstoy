@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PORT="${TOLSTOY_PORT:-8000}"
+
+echo "Starting Tolstoy at http://localhost:$PORT"
+cd "$ROOT_DIR/backend"
+exec .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port "$PORT"
