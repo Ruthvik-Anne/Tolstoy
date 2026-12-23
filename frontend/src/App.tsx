@@ -116,11 +116,10 @@ export default function App() {
   const activeNovel = novels.find((n) => n.id === activeNovelId) || null;
 
   const flowItems: { key: ViewKey; label: string; sub: string; icon: React.ComponentType<{ className?: string }> }[] = [
-    { key: "bible", label: "Story Bible", sub: "Cast, world & rules", icon: Library },
-    { key: "storyboard", label: "Plan Chapters", sub: "Board & arc pacing", icon: LayoutGrid },
-    { key: "review", label: "Write & Review", sub: "Draft, check & polish", icon: PenTool },
-    { key: "audit", label: "Check & Export", sub: "Audit, EPUB & DPO", icon: BarChart3 },
-    { key: "git", label: "History", sub: "Checkpoints & branches", icon: GitBranch },
+    { key: "bible", label: "1. World & Cast", sub: "World, personas & rules", icon: Library },
+    { key: "storyboard", label: "2. Story & Chapters", sub: "Outline & chapter plan", icon: LayoutGrid },
+    { key: "review", label: "3. Write Together", sub: "Chat left, draft right", icon: PenTool },
+    { key: "audit", label: "4. Check & Export", sub: "Audit, EPUB, MD & DPO", icon: BarChart3 },
   ];
 
   const navigate = (next: ViewKey) => {
@@ -284,6 +283,16 @@ export default function App() {
         {/* Footer System Links */}
         <div className="space-y-1 border-t border-stone-800 p-3">
           <button
+            onClick={() => navigate("git")}
+            className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
+              view === "git"
+                ? "bg-amber-600/20 text-amber-400"
+                : "text-stone-400 hover:bg-stone-800/70 hover:text-stone-100"
+            }`}
+          >
+            <GitBranch className="h-3.5 w-3.5" /> History
+          </button>
+          <button
             onClick={() => navigate("plugins")}
             className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
               view === "plugins"
@@ -346,15 +355,20 @@ export default function App() {
             <ReviewStudio
               novelId={activeNovel.id}
               chapterId={activeChapterId}
+              chapters={storyboard.chapters}
+              onSelectChapter={(chId) => setActiveChapterId(chId)}
               onChapterSaved={() => loadNovelDetails(activeNovel.id)}
             />
           ) : (
             <div className="card text-sm text-stone-400">
-              No chapters yet. Create your first chapter in Plan Chapters.
+              No chapters yet. Create your first chapter in 2. Story &amp; Chapters.
             </div>
           )
         ) : view === "bible" ? (
-          <StoryBibleView novelId={activeNovel.id} />
+          <StoryBibleView
+            novelId={activeNovel.id}
+            onNext={() => setView("storyboard")}
+          />
         ) : view === "audit" ? (
           <AuditView novelId={activeNovel.id} />
         ) : (

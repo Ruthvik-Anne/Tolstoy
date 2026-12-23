@@ -114,8 +114,8 @@ export function StoryboardView({ novelId, novelTitle, storyboard, onUpdate, onOp
           </div>
           <div>
             <div className="text-[10px] font-semibold uppercase tracking-wider text-stone-500">Step 1</div>
-            <div className="text-sm font-semibold text-stone-100">Story Bible</div>
-            <div className="text-[11px] text-stone-400">Characters, world &amp; rules</div>
+            <div className="text-sm font-semibold text-stone-100">World &amp; Cast</div>
+            <div className="text-[11px] text-stone-400">World, personas &amp; rules</div>
           </div>
         </button>
 
@@ -125,7 +125,7 @@ export function StoryboardView({ novelId, novelTitle, storyboard, onUpdate, onOp
           </div>
           <div>
             <div className="text-[10px] font-semibold uppercase tracking-wider text-amber-400">Step 2 · Here</div>
-            <div className="text-sm font-semibold text-stone-100">Plan Chapters</div>
+            <div className="text-sm font-semibold text-stone-100">Story &amp; Chapters</div>
             <div className="text-[11px] text-stone-400">{sortedChapters.length} chapter(s) planned</div>
           </div>
         </div>
@@ -139,7 +139,7 @@ export function StoryboardView({ novelId, novelTitle, storyboard, onUpdate, onOp
           </div>
           <div>
             <div className="text-[10px] font-semibold uppercase tracking-wider text-stone-500">Step 3</div>
-            <div className="text-sm font-semibold text-stone-100">Write &amp; Review</div>
+            <div className="text-sm font-semibold text-stone-100">Write Together</div>
             <div className="text-[11px] text-stone-400">{draftedCount}/{sortedChapters.length} drafted</div>
           </div>
         </button>

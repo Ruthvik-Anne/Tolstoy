@@ -29,9 +29,11 @@ const TABS: { key: ModuleKind; label: string; icon: React.ComponentType<{ classN
 export function StoryBibleView({
   novelId,
   initialTab = "characters",
+  onNext,
 }: {
   novelId: string;
   initialTab?: ModuleKind;
+  onNext?: () => void;
 }) {
   const [tab, setTab] = useState<ModuleKind>(initialTab);
 
@@ -39,11 +41,16 @@ export function StoryBibleView({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-xl font-semibold text-stone-100">Story Bible</h1>
+          <h1 className="text-xl font-semibold text-stone-100">1. World &amp; Cast</h1>
           <p className="text-xs text-stone-400">
-            Active canon that Tolstoy automatically injects, tracks, and tests while writing.
+            Shape your world design, characters (persona, backstory, capabilities), and story rules.
           </p>
         </div>
+        {onNext && (
+          <button className="btn-primary" onClick={onNext}>
+            Next: Story &amp; Chapters →
+          </button>
+        )}
       </div>
 
       {/* Calm horizontal sub-navigation */}
