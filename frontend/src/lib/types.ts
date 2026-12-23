@@ -108,6 +108,9 @@ export interface Character {
   aliases: string[];
   role: string;
   summary: string;
+  persona?: string;
+  backstory?: string;
+  capabilities?: string;
   status: "alive" | "dead" | "unconscious" | "missing" | "imprisoned";
   current_location_id?: string | null;
   ghost: string;

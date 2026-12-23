@@ -57,14 +57,16 @@ async def generate_setup_questions(pitch: str) -> dict[str, Any]:
 
 async def generate_story_bible(pitch: str, answers: str, title: str) -> dict[str, Any]:
     sys_prompt = (
-        "You are Tolstoy's Story Architect. From the pitch and director answers, return a strict JSON starter bible with keys: "
+        "You are Tolstoy's Story Architect. From the writer's world plot and story direction, return a strict JSON starter bible with keys: "
         "genre (str), tone (str), narrative_shape (one of: weak_to_strong, op_protagonist, flat_steadfast, corruption_negative, "
         "villain_antihero, ensemble, slice_of_life, time_loop, mystery_thriller, custom), has_power_system (bool), "
-        "characters (list of {name, role, summary, want, need, ghost, wound, lie, truth, voice_quirks:[]}), "
+        "characters (list of {name, role, persona, backstory, capabilities, voice_quirks:[]}), "
         "locations (list of {name, region, climate, description, sensory_texture:[]}), "
         "rules (list of {title, layer:'hard_invariant'|'soft_norm'|'secret', description}), "
         "chapters (list of {number, title, brief, tension:1-10, cliffhanger_tag}), "
-        "style_anchors (list of str)."
+        "style_anchors (list of str).\n"
+        "For each character: persona = temperament, voice & how they act; backstory = history that shaped them; "
+        "capabilities = skills, powers, strengths & limits."
     )
     user_prompt = f"Title: {title}\nPitch: {pitch}\nDirector Answers:\n{answers}"
     res = await generate_with_role("planner", sys_prompt, user_prompt)

@@ -980,13 +980,10 @@ async def ai_setup_apply(novel_id: str, body: SetupPitchBody) -> dict[str, Any]:
         Character(
             name=c.get("name", "Unnamed"),
             role=c.get("role", "supporting"),
-            summary=c.get("summary", ""),
-            want=c.get("want", ""),
-            need=c.get("need", ""),
-            ghost=c.get("ghost", ""),
-            wound=c.get("wound", ""),
-            lie=c.get("lie", ""),
-            truth=c.get("truth", ""),
+            summary=c.get("summary", "") or c.get("persona", ""),
+            persona=c.get("persona", ""),
+            backstory=c.get("backstory", ""),
+            capabilities=c.get("capabilities", ""),
             voice_quirks=c.get("voice_quirks", []),
         )
         for c in bible.get("characters", [])

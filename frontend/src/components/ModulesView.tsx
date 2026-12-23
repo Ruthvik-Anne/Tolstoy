@@ -287,13 +287,35 @@ function CharactersPanel({ items, onSave }: { items: Character[]; onSave: (x: Ch
           </div>
 
           <label className="block space-y-1.5">
-            <span className="text-[11px] font-medium text-stone-400">Character Portrait</span>
+            <span className="text-[11px] font-medium text-stone-400">Persona</span>
             <textarea
-              rows={8}
-              className="input font-serif text-[15px] leading-7"
-              placeholder="Write freely about who they are — how they talk, what haunts them, what they look like, how they move through a room, and what they never say aloud..."
-              value={editing.summary}
-              onChange={(e) => setEditing({ ...editing, summary: e.target.value })}
+              rows={3}
+              className="input font-serif text-[14px] leading-6"
+              placeholder="Who they are — temperament, voice, quirks, and how they carry themselves..."
+              value={editing.persona || editing.summary}
+              onChange={(e) => setEditing({ ...editing, persona: e.target.value, summary: e.target.value })}
+            />
+          </label>
+
+          <label className="block space-y-1.5">
+            <span className="text-[11px] font-medium text-stone-400">Backstory</span>
+            <textarea
+              rows={3}
+              className="input font-serif text-[14px] leading-6"
+              placeholder="Their history and the events that shaped who they are today..."
+              value={editing.backstory || ""}
+              onChange={(e) => setEditing({ ...editing, backstory: e.target.value })}
+            />
+          </label>
+
+          <label className="block space-y-1.5">
+            <span className="text-[11px] font-medium text-stone-400">Capabilities</span>
+            <textarea
+              rows={3}
+              className="input font-serif text-[14px] leading-6"
+              placeholder="Skills, powers, training, strengths, and real limits..."
+              value={editing.capabilities || ""}
+              onChange={(e) => setEditing({ ...editing, capabilities: e.target.value })}
             />
           </label>
 
@@ -366,12 +388,7 @@ function CharactersPanel({ items, onSave }: { items: Character[]; onSave: (x: Ch
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {items.map((c) => {
-          const portraitParts = [
-            c.summary,
-            c.voice_quirks.length ? `Voice: ${c.voice_quirks.join(", ")}.` : "",
-            c.subtext_rules.length ? c.subtext_rules.join(" ") : "",
-          ].filter(Boolean);
-
+          const personaText = c.persona || c.summary;
           return (
             <div key={c.id} className="card space-y-2.5">
               <div className="flex items-center justify-between gap-2">
@@ -395,11 +412,25 @@ function CharactersPanel({ items, onSave }: { items: Character[]; onSave: (x: Ch
                   </button>
                 </div>
               </div>
-              <p className="font-serif text-[14px] leading-relaxed text-stone-300">
-                {portraitParts.length > 0
-                  ? portraitParts.join(" ")
-                  : "No portrait yet — click Edit to write who this character is."}
-              </p>
+              {personaText ? (
+                <p className="font-serif text-[14px] leading-relaxed text-stone-300">
+                  {personaText}
+                </p>
+              ) : (
+                <p className="text-xs text-stone-500">Click Edit to add persona, backstory, and capabilities.</p>
+              )}
+              {c.backstory && (
+                <div className="text-xs text-stone-400">
+                  <span className="font-semibold text-stone-300">Backstory: </span>
+                  {c.backstory}
+                </div>
+              )}
+              {c.capabilities && (
+                <div className="text-xs text-stone-400">
+                  <span className="font-semibold text-stone-300">Capabilities: </span>
+                  {c.capabilities}
+                </div>
+              )}
             </div>
           );
         })}

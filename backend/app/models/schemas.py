@@ -174,6 +174,9 @@ class Character(BaseModel):
     aliases: list[str] = Field(default_factory=list)
     role: str = "supporting"
     summary: str = ""
+    persona: str = ""
+    backstory: str = ""
+    capabilities: str = ""
     status: Literal["alive", "dead", "unconscious", "missing", "imprisoned"] = "alive"
     status_changed_chapter: int | None = None
     current_location_id: str | None = None

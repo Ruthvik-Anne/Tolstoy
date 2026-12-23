@@ -31,7 +31,7 @@ export function NewNovelChat({ onCreated, onCancel }: Props) {
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       role: "ai",
-      text: "Tell me about the story you want to write — the premise, vibe, lead, or hook in plain language. I'll suggest titles and ask a few quick questions before building your Story Bible.",
+      text: "Explain your world and premise first. I'll suggest titles, ask a couple of clarifying questions, and prepare your world design, characters (persona, backstory, capabilities), and starter chapter outline — then we'll write every chapter together in chat.",
     },
   ]);
   const [input, setInput] = useState("");

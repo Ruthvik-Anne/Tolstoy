@@ -134,11 +134,10 @@ def compile_context(
             injury_lines = [f"{i.description} ({i.severity})" for i in eff.active_injuries]
             c_text = (
                 f"CHARACTER: {ch.name} ({ch.role}, status={eff.status}, rank={eff.rank})\n"
-                f"  Summary: {ch.summary}\n"
-                + (f"  Want/Need: {ch.want} / {ch.need}\n" if ch.want or ch.need else "")
-                + (f"  Ghost/Wound/Lie: {ch.ghost} | {ch.wound} | {ch.lie}\n" if ch.ghost or ch.wound or ch.lie else "")
+                + (f"  Persona: {ch.persona}\n" if ch.persona else f"  Summary: {ch.summary}\n" if ch.summary else "")
+                + (f"  Backstory: {ch.backstory}\n" if ch.backstory else "")
+                + (f"  Capabilities: {ch.capabilities}\n" if ch.capabilities else "")
                 + (f"  Voice: {', '.join(ch.voice_quirks)}\n" if ch.voice_quirks else "")
-                + (f"  Subtext: {', '.join(ch.subtext_rules)}\n" if ch.subtext_rules else "")
                 + (f"  Skills unlocked: {', '.join(eff.skills_unlocked)}\n" if eff.skills_unlocked else "")
                 + (f"  Active injuries: {', '.join(injury_lines)}\n" if injury_lines else "")
                 + (f"  Known facts (at Ch {chapter.number}):\n" + "\n".join(known_lines) + "\n" if known_lines else "")
