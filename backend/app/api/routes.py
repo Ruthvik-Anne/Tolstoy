@@ -373,7 +373,12 @@ async def rebuild_index(novel_id: str) -> dict[str, int]:
 @router.get("/novels/{novel_id}/search")
 async def search_novel(novel_id: str, q: str) -> list[dict[str, Any]]:
     store = _resolve_novel_store(novel_id)
-    return IndexStore(store.root).search(q)
+    idx = IndexStore(store.root)
+    hits = idx.search(q)
+    if not hits:
+        idx.rebuild(store)
+        hits = idx.search(q)
+    return hits
 
 
 # ---------------------------------------------------------------------------
@@ -404,6 +409,7 @@ async def get_chapter(novel_id: str, chapter_id: str) -> dict[str, Any]:
     style = store.load_style_sheet()
     ai_tells = detect_ai_tells(prose, style.banned_cliches, style.max_em_dashes_per_1000_words)
     style_warns = lint_style_sheet(prose, style)
+    plugin_findings = run_plugin_linters(prose)
     return {
         "chapter": ch.model_dump(mode="json"),
         "prose": prose,
@@ -411,6 +417,7 @@ async def get_chapter(novel_id: str, chapter_id: str) -> dict[str, Any]:
         "pins": [p.model_dump(mode="json") for p in pins],
         "ai_tells": ai_tells,
         "style_warnings": style_warns,
+        "plugin_findings": plugin_findings,
     }
 
 

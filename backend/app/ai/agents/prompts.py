@@ -191,6 +191,12 @@ async def run_spark_action(
         "punch_cliffhanger": "Rewrite this ending beat into a sharper, harder-to-stop-reading serialized cliffhanger.",
     }
     directive = prompts.get(action, action)
+    if ":" in action:
+        from app.plugins.manager import get_plugin_spark_actions
+
+        matched = next((sa for sa in get_plugin_spark_actions() if sa["id"] == action), None)
+        if matched:
+            directive = matched["directive"]
     meta = store.load_metadata()
     res = await generate_with_role(
         "patch",

@@ -60,6 +60,13 @@ export function ReviewStudio({ novelId, chapterId, onChapterSaved }: Props) {
   // Snapshot diff
   const [diffText, setDiffText] = useState("");
   const [excludedCtx, setExcludedCtx] = useState<string[]>([]);
+  const [pluginFindings, setPluginFindings] = useState<
+    { plugin_name: string; rule_name: string; severity: string; message: string }[]
+  >([]);
+  const [pluginSparks, setPluginSparks] = useState<
+    { id: string; plugin_name: string; label: string; directive: string }[]
+  >([]);
+  const [showBrief, setShowBrief] = useState(false);
 
   const load = useCallback(async () => {
     const data = await api.get<{
@@ -68,22 +75,26 @@ export function ReviewStudio({ novelId, chapterId, onChapterSaved }: Props) {
       snapshots: ChapterSnapshot[];
       pins: ReviewPin[];
       ai_tells: AiTellResult;
+      plugin_findings?: { plugin_name: string; rule_name: string; severity: string; message: string }[];
     }>(`/novels/${novelId}/chapters/${chapterId}`);
     setChapter(data.chapter);
     setProse(data.prose);
     setSnapshots(data.snapshots);
     setPins(data.pins);
     setAiTells(data.ai_tells);
+    setPluginFindings(data.plugin_findings || []);
 
     const exParam = excludedCtx.length ? `?exclude=${encodeURIComponent(excludedCtx.join(","))}` : "";
-    const [ctx, est, issues] = await Promise.all([
+    const [ctx, est, issues, pSparks] = await Promise.all([
       api.get<ContextPacket>(`/novels/${novelId}/engines/context/${chapterId}${exParam}`),
       api.get<typeof costPreview>(`/novels/${novelId}/ai/estimate/${chapterId}`),
       api.post<RegressionIssue[]>(`/novels/${novelId}/engines/regression?chapter_id=${chapterId}`),
+      api.get<typeof pluginSparks>("/plugins/spark-actions").catch(() => []),
     ]);
     setContextPacket(ctx);
     setCostPreview(est);
     setRegIssues(issues);
+    setPluginSparks(pSparks);
   }, [novelId, chapterId, excludedCtx]);
 
   useEffect(() => {
@@ -293,6 +304,25 @@ export function ReviewStudio({ novelId, chapterId, onChapterSaved }: Props) {
     setExcludedCtx((prev) => (prev.includes(source) ? prev.filter((x) => x !== source) : [...prev, source]));
   };
 
+  const saveChapterMeta = async () => {
+    if (!chapter) return;
+    setBusy(true);
+    try {
+      const sb = await api.get<{ volumes: unknown[]; arcs: unknown[]; chapters: ChapterCard[] }>(
+        `/novels/${novelId}/storyboard`
+      );
+      const next = {
+        ...sb,
+        chapters: sb.chapters.map((c) => (c.id === chapter.id ? chapter : c)),
+      };
+      await api.put(`/novels/${novelId}/storyboard`, next);
+      setStatusMsg("Chapter brief & metadata saved.");
+      onChapterSaved();
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleSnapshotDiff = async (snapId: string) => {
     const res = await api.get<{ diff: string }>(`/novels/${novelId}/chapters/${chapterId}/snapshots/${snapId}/diff`);
     setDiffText(res.diff || "(No differences from current prose)");
@@ -331,6 +361,9 @@ export function ReviewStudio({ novelId, chapterId, onChapterSaved }: Props) {
           {statusMsg && <div className="mt-0.5 text-[11px] text-amber-300/90">{statusMsg}</div>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <button className="btn-secondary" onClick={() => setShowBrief(!showBrief)}>
+            {showBrief ? "Hide Brief" : "Edit Brief"}
+          </button>
           <button className="btn-secondary" onClick={() => handleSave(false)} disabled={busy}>
             <Save className="h-3.5 w-3.5" /> Save
           </button>
@@ -347,6 +380,61 @@ export function ReviewStudio({ novelId, chapterId, onChapterSaved }: Props) {
       </div>
 
       {/* Main Split: Reading Desk + Side Inspector */}
+      {showBrief && chapter && (
+        <div className="rounded-lg border border-amber-800/50 bg-stone-900/80 p-3 text-xs space-y-2">
+          <div className="grid grid-cols-2 gap-2 md:grid-cols-6">
+            <input
+              className="input md:col-span-2"
+              placeholder="Chapter title"
+              value={chapter.title}
+              onChange={(e) => setChapter({ ...chapter, title: e.target.value })}
+            />
+            <select
+              className="input"
+              value={chapter.mode}
+              onChange={(e) => setChapter({ ...chapter, mode: e.target.value as ChapterCard["mode"] })}
+            >
+              <option value="scene">Scene</option>
+              <option value="sequel">Sequel</option>
+              <option value="hybrid">Hybrid</option>
+            </select>
+            <input
+              type="number"
+              min={1}
+              max={10}
+              className="input"
+              title="Tension (1-10)"
+              value={chapter.tension}
+              onChange={(e) => setChapter({ ...chapter, tension: Number(e.target.value) })}
+            />
+            <input
+              type="number"
+              step="0.5"
+              className="input"
+              title="Story day"
+              value={chapter.story_day}
+              onChange={(e) => setChapter({ ...chapter, story_day: Number(e.target.value) })}
+            />
+            <input
+              className="input"
+              placeholder="Cliffhanger tag"
+              value={chapter.cliffhanger_tag}
+              onChange={(e) => setChapter({ ...chapter, cliffhanger_tag: e.target.value })}
+            />
+          </div>
+          <div className="flex gap-2">
+            <input
+              className="input flex-1"
+              placeholder="Chapter brief..."
+              value={chapter.brief}
+              onChange={(e) => setChapter({ ...chapter, brief: e.target.value })}
+            />
+            <button className="btn-primary shrink-0" onClick={saveChapterMeta} disabled={busy}>
+              Save Brief
+            </button>
+          </div>
+        </div>
+      )}
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-12">
         <div className="flex min-h-0 flex-col rounded-lg border border-stone-800 bg-stone-900/40 lg:col-span-8">
           <textarea
@@ -433,6 +521,21 @@ export function ReviewStudio({ novelId, chapterId, onChapterSaved }: Props) {
                     ))
                   )}
                 </div>
+
+                {pluginFindings.length > 0 && (
+                  <div className="rounded border border-stone-800 bg-stone-950/60 p-2.5">
+                    <div className="mb-1 flex items-center justify-between font-medium text-stone-200">
+                      <span>Plugin Linters</span>
+                      <span className="text-amber-300">{pluginFindings.length}</span>
+                    </div>
+                    {pluginFindings.map((pf, i) => (
+                      <div key={i} className="mt-1.5 rounded bg-stone-900 p-2 text-[11px]">
+                        <div className="font-medium text-amber-300">[{pf.plugin_name}] {pf.rule_name}</div>
+                        <div className="text-stone-300">{pf.message}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </>
             )}
 
@@ -563,6 +666,7 @@ export function ReviewStudio({ novelId, chapterId, onChapterSaved }: Props) {
                       ["escalate_tension", "Escalate Tension"],
                       ["three_twists", "3 Alternate Twists"],
                       ["punch_cliffhanger", "Punch Cliffhanger"],
+                      ...pluginSparks.map((ps) => [ps.id, `${ps.label} ★`]),
                     ].map(([k, label]) => (
                       <button key={k} className="btn-secondary justify-center text-[11px]" onClick={() => handleSpark(k)} disabled={busy}>
                         {label}
