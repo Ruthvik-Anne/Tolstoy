@@ -136,7 +136,7 @@ textarea:focus-visible {
   @apply inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-50;
 }
 .btn-primary {
-  @apply btn bg-amber-600 text-stone-950 hover:bg-amber-500;
+  @apply btn bg-amber-600 text-amber-950 hover:bg-amber-500;
 }
 .btn-secondary {
   @apply btn border border-stone-700 bg-stone-800/80 text-stone-200 hover:bg-stone-700;
