@@ -195,6 +195,16 @@ class Character(BaseModel):
     always_include: bool = False
 
 
+class NpcGroup(BaseModel):
+    """Background NPCs tracked by class/group (e.g. academy co-students, townsfolk) rather than individual cards."""
+
+    id: str = Field(default_factory=lambda: new_id("npc"))
+    name: str
+    description: str = ""
+    location_id: str | None = None
+    trigger_keywords: list[str] = Field(default_factory=list)
+
+
 class InjuryRecord(BaseModel):
     id: str = Field(default_factory=lambda: new_id("inj"))
     description: str

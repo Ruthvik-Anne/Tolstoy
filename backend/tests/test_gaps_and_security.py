@@ -179,3 +179,55 @@ def test_trait_drift_and_full_harness_pipeline(tmp_path: Path, monkeypatch):
             json={"selected_text": "She noticed the gate.", "action": "pacing-tightener:cut_filters"},
         )
         assert sp.status_code == 200
+
+
+def test_relationships_and_npc_groups_in_context(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("TOLSTOY_HOME", str(tmp_path / "home"))
+    client = TestClient(app)
+    nid = client.post("/api/novels", json={"title": "Academy Arc"}).json()["id"]
+    ch_id = client.get(f"/api/novels/{nid}/storyboard").json()["chapters"][0]["id"]
+
+    # Create two important characters with a relationship link
+    r = client.put(
+        f"/api/novels/{nid}/modules/characters",
+        json=[
+            {
+                "id": "c_a",
+                "name": "Rin",
+                "role": "protagonist",
+                "persona": "Dry and observant",
+                "backstory": "Former courier",
+                "capabilities": "Stealth and locks",
+                "always_include": True,
+                "relationships": [{"target_character_id": "c_b", "label": "rival", "notes": "grudging respect"}],
+            },
+            {"id": "c_b", "name": "Kael", "role": "deuteragonist", "persona": "Blunt duelist"},
+        ],
+    )
+    assert r.status_code == 200
+
+    # Create an NPC group tracked by class
+    g = client.put(
+        f"/api/novels/{nid}/modules/npc_groups",
+        json=[
+            {
+                "id": "npc_1",
+                "name": "Academy Co-students",
+                "description": "Gossipy cadets who bet on duel outcomes.",
+                "trigger_keywords": ["academy", "hook"],
+            }
+        ],
+    )
+    assert g.status_code == 200
+    assert client.get(f"/api/novels/{nid}/modules/npc_groups").json()[0]["name"] == "Academy Co-students"
+
+    # Update chapter brief to mention academy so NPC group triggers into context
+    sb = client.get(f"/api/novels/{nid}/storyboard").json()
+    sb["chapters"][0]["brief"] = "Rin meets Kael in the academy courtyard."
+    client.put(f"/api/novels/{nid}/storyboard", json=sb)
+
+    ctx = client.get(f"/api/novels/{nid}/engines/context/{ch_id}").json()
+    joined = "\n".join(i["content"] for i in ctx["items"] if i["included"])
+    assert "Kael: rival" in joined
+    assert "Academy Co-students" in joined
+    assert "Stealth and locks" in joined

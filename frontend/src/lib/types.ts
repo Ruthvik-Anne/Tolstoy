@@ -135,6 +135,14 @@ export interface Character {
   always_include: boolean;
 }
 
+export interface NpcGroup {
+  id: string;
+  name: string;
+  description: string;
+  location_id?: string | null;
+  trigger_keywords: string[];
+}
+
 export interface ProgressDelta {
   id: string;
   character_id: string;

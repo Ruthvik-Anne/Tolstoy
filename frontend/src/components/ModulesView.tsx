@@ -4,6 +4,7 @@ import { api } from "../lib/api";
 import {
   Character,
   NoteItem,
+  NpcGroup,
   PlotData,
   PowerSystem,
   ProgressDelta,
@@ -150,7 +151,7 @@ export function ModulesView({ novelId, module }: { novelId: string; module: Modu
           </button>
         </div>
       ) : module === "characters" ? (
-        <CharactersPanel items={data as Character[]} onSave={save} />
+        <CharactersPanel novelId={novelId} items={data as Character[]} onSave={save} />
       ) : module === "progress" ? (
         <ProgressPanel novelId={novelId} deltas={data as ProgressDelta[]} characters={characters} onSave={save} />
       ) : module === "systems" ? (
@@ -175,7 +176,15 @@ export function ModulesView({ novelId, module }: { novelId: string; module: Modu
 }
 
 /* ---------------- Characters ---------------- */
-function CharactersPanel({ items, onSave }: { items: Character[]; onSave: (x: Character[]) => void }) {
+function CharactersPanel({
+  novelId,
+  items,
+  onSave,
+}: {
+  novelId: string;
+  items: Character[];
+  onSave: (x: Character[]) => void;
+}) {
   const [name, setName] = useState("");
   const [role, setRole] = useState("protagonist");
   const [editing, setEditing] = useState<Character | null>(null);
@@ -183,6 +192,25 @@ function CharactersPanel({ items, onSave }: { items: Character[]; onSave: (x: Ch
   const [newFact, setNewFact] = useState("");
   const [newFactCh, setNewFactCh] = useState(1);
   const [newFactKw, setNewFactKw] = useState("");
+
+  // Relationship linker state
+  const [relTarget, setRelTarget] = useState("");
+  const [relLabel, setRelLabel] = useState("");
+  const [relNote, setRelNote] = useState("");
+
+  // NPC Groups (tracked by class)
+  const [npcGroups, setNpcGroups] = useState<NpcGroup[]>([]);
+  const [npcName, setNpcName] = useState("");
+  const [npcDesc, setNpcDesc] = useState("");
+
+  useEffect(() => {
+    api.get<NpcGroup[]>(`/novels/${novelId}/modules/npc_groups`).then(setNpcGroups).catch(() => {});
+  }, [novelId]);
+
+  const saveNpcGroups = async (next: NpcGroup[]) => {
+    const saved = await api.put<NpcGroup[]>(`/novels/${novelId}/modules/npc_groups`, next);
+    setNpcGroups(saved);
+  };
 
   const add = () => {
     if (!name.trim()) return;
@@ -319,6 +347,92 @@ function CharactersPanel({ items, onSave }: { items: Character[]; onSave: (x: Ch
             />
           </label>
 
+          {/* Relationship Links */}
+          <div className="space-y-2 rounded-lg border border-stone-800 bg-stone-950 p-3">
+            <div className="text-[11px] font-semibold text-stone-300">Relationships with other characters</div>
+            <div className="flex flex-wrap gap-2">
+              <select
+                aria-label="Target character"
+                className="input w-44 text-xs"
+                value={relTarget}
+                onChange={(e) => setRelTarget(e.target.value)}
+              >
+                <option value="">Select character...</option>
+                {items
+                  .filter((c) => c.id !== editing.id)
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+              </select>
+              <input
+                className="input w-40 text-xs"
+                placeholder="Relationship (e.g. rival)"
+                value={relLabel}
+                onChange={(e) => setRelLabel(e.target.value)}
+              />
+              <input
+                className="input flex-1 text-xs"
+                placeholder="Short note (optional)..."
+                value={relNote}
+                onChange={(e) => setRelNote(e.target.value)}
+              />
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => {
+                  if (!relTarget || !relLabel.trim()) return;
+                  setEditing({
+                    ...editing,
+                    relationships: [
+                      ...editing.relationships,
+                      {
+                        target_character_id: relTarget,
+                        label: relLabel.trim(),
+                        trust: 0,
+                        tension: 5,
+                        notes: relNote.trim(),
+                        since_chapter: 1,
+                      },
+                    ],
+                  });
+                  setRelTarget("");
+                  setRelLabel("");
+                  setRelNote("");
+                }}
+              >
+                Link
+              </button>
+            </div>
+            {editing.relationships.length > 0 && (
+              <div className="space-y-1 pt-1">
+                {editing.relationships.map((r, idx) => {
+                  const tname = items.find((c) => c.id === r.target_character_id)?.name || r.target_character_id;
+                  return (
+                    <div key={idx} className="flex items-center justify-between text-[11px] text-stone-300">
+                      <span>
+                        → <strong>{tname}</strong>: <span className="badge bg-stone-800 text-amber-400">{r.label}</span>
+                        {r.notes && <span className="ml-1 text-stone-500">({r.notes})</span>}
+                      </span>
+                      <button
+                        className="text-stone-500 hover:text-red-400"
+                        onClick={() =>
+                          setEditing({
+                            ...editing,
+                            relationships: editing.relationships.filter((_, i) => i !== idx),
+                          })
+                        }
+                      >
+                        remove
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
           {/* Optional tucked-away continuity knowledge tracker */}
           <div className="border-t border-stone-800 pt-3">
             <button
@@ -434,6 +548,92 @@ function CharactersPanel({ items, onSave }: { items: Character[]; onSave: (x: Ch
             </div>
           );
         })}
+      </div>
+
+      {/* Relationship Tree Overview */}
+      {items.some((c) => c.relationships.length > 0) && (
+        <div className="card space-y-2.5">
+          <div className="text-sm font-semibold text-stone-100">Relationship Tree</div>
+          <div className="space-y-1.5 text-xs">
+            {items.flatMap((c) =>
+              c.relationships.map((r, idx) => {
+                const targetName = items.find((x) => x.id === r.target_character_id)?.name || r.target_character_id;
+                return (
+                  <div key={`${c.id}-${idx}`} className="flex flex-wrap items-center gap-2 rounded bg-stone-950 px-3 py-2">
+                    <span className="font-semibold text-stone-100">{c.name}</span>
+                    <span className="text-stone-500">──</span>
+                    <span className="badge bg-amber-600/20 text-amber-400">{r.label}</span>
+                    <span className="text-stone-500">──→</span>
+                    <span className="font-semibold text-stone-100">{targetName}</span>
+                    {r.notes && <span className="text-[11px] text-stone-500">· {r.notes}</span>}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* NPC Groups (tracked by class, not individual cards) */}
+      <div className="card space-y-3">
+        <div>
+          <div className="text-sm font-semibold text-stone-100">NPC Groups (tracked by class)</div>
+          <p className="text-[11px] text-stone-500">
+            Background casts tracked as groups — e.g. Academy co-students, people in town, harbor guards.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <input
+            className="input w-56 text-xs"
+            placeholder="Group name (e.g. Academy Co-students)"
+            value={npcName}
+            onChange={(e) => setNpcName(e.target.value)}
+          />
+          <input
+            className="input flex-1 text-xs"
+            placeholder="How they act, speak, or treat the main cast..."
+            value={npcDesc}
+            onChange={(e) => setNpcDesc(e.target.value)}
+          />
+          <button
+            className="btn-secondary"
+            onClick={() => {
+              if (!npcName.trim()) return;
+              saveNpcGroups([
+                ...npcGroups,
+                {
+                  id: rid("npc"),
+                  name: npcName.trim(),
+                  description: npcDesc.trim(),
+                  trigger_keywords: [npcName.trim().toLowerCase()],
+                },
+              ]);
+              setNpcName("");
+              setNpcDesc("");
+            }}
+          >
+            <Plus className="h-3.5 w-3.5" /> Add Group
+          </button>
+        </div>
+        {npcGroups.length > 0 && (
+          <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+            {npcGroups.map((g) => (
+              <div key={g.id} className="flex items-start justify-between gap-2 rounded bg-stone-950 p-3 text-xs">
+                <div>
+                  <div className="font-semibold text-stone-100">{g.name}</div>
+                  {g.description && <p className="mt-0.5 text-stone-400">{g.description}</p>}
+                </div>
+                <button
+                  aria-label={`Delete NPC group ${g.name}`}
+                  className="btn-ghost p-2 text-stone-500 hover:text-red-400"
+                  onClick={() => saveNpcGroups(npcGroups.filter((x) => x.id !== g.id))}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

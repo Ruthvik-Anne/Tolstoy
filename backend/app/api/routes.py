@@ -39,6 +39,7 @@ from app.models.schemas import (
     NarrativeShape,
     NoteItem,
     NovelMetadata,
+    NpcGroup,
     PlotData,
     PowerSystem,
     ProgressDelta,
@@ -672,6 +673,19 @@ async def put_characters(novel_id: str, chars: list[Character]) -> list[Characte
     saved = store.save_characters(chars)
     IndexStore(store.root).rebuild(store)
     NovelGitRepo(store.root).commit("characters: update character DB")
+    return saved
+
+
+@router.get("/novels/{novel_id}/modules/npc_groups")
+async def get_npc_groups(novel_id: str) -> list[NpcGroup]:
+    return _resolve_novel_store(novel_id).load_npc_groups()
+
+
+@router.put("/novels/{novel_id}/modules/npc_groups")
+async def put_npc_groups(novel_id: str, groups: list[NpcGroup]) -> list[NpcGroup]:
+    store = _resolve_novel_store(novel_id)
+    saved = store.save_npc_groups(groups)
+    NovelGitRepo(store.root).commit("characters: update NPC groups")
     return saved
 
 

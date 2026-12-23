@@ -15,6 +15,7 @@ from app.models.schemas import (
     DpoPair,
     NoteItem,
     NovelMetadata,
+    NpcGroup,
     PlotData,
     PowerSystem,
     ProgressDelta,
@@ -260,6 +261,12 @@ class NovelFileStore:
 
     def save_characters(self, chars: list[Character]) -> list[Character]:
         return self._save_list("characters/characters.json", chars)
+
+    def load_npc_groups(self) -> list[NpcGroup]:
+        return self._load_list("characters/npc_groups.json", NpcGroup)
+
+    def save_npc_groups(self, groups: list[NpcGroup]) -> list[NpcGroup]:
+        return self._save_list("characters/npc_groups.json", groups)
 
     def load_progress_deltas(self) -> list[ProgressDelta]:
         return self._load_list("progress/deltas.json", ProgressDelta)

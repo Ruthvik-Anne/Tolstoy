@@ -46,6 +46,8 @@ def compile_context(
     style = store.load_style_sheet()
     world = store.load_world()
     chars = store.load_characters()
+    char_names = {c.id: c.name for c in chars}
+    npc_groups = store.load_npc_groups()
     deltas = store.load_progress_deltas()
     systems = store.load_power_systems()
     plot = store.load_plot()
@@ -132,12 +134,18 @@ def compile_context(
             eff = compute_effective_state(ch, deltas, chapter.number, chapter.story_day)
             known_lines = [f"  - [{k.truth_status}] {k.fact}" for k in eff.known_facts[:8]]
             injury_lines = [f"{i.description} ({i.severity})" for i in eff.active_injuries]
+            rel_lines = [
+                f"  - -> {char_names.get(r.target_character_id, r.target_character_id)}: {r.label}"
+                + (f" ({r.notes})" if r.notes else "")
+                for r in ch.relationships
+            ]
             c_text = (
                 f"CHARACTER: {ch.name} ({ch.role}, status={eff.status}, rank={eff.rank})\n"
                 + (f"  Persona: {ch.persona}\n" if ch.persona else f"  Summary: {ch.summary}\n" if ch.summary else "")
                 + (f"  Backstory: {ch.backstory}\n" if ch.backstory else "")
                 + (f"  Capabilities: {ch.capabilities}\n" if ch.capabilities else "")
                 + (f"  Voice: {', '.join(ch.voice_quirks)}\n" if ch.voice_quirks else "")
+                + (f"  Relationships:\n" + "\n".join(rel_lines) + "\n" if rel_lines else "")
                 + (f"  Skills unlocked: {', '.join(eff.skills_unlocked)}\n" if eff.skills_unlocked else "")
                 + (f"  Active injuries: {', '.join(injury_lines)}\n" if injury_lines else "")
                 + (f"  Known facts (at Ch {chapter.number}):\n" + "\n".join(known_lines) + "\n" if known_lines else "")
@@ -161,6 +169,28 @@ def compile_context(
             )
             included_char_ids.add(ch.id)
             trigger_corpus += " " + c_text
+
+    # ------------------------------------------------------------------
+    # 3b. NPC Groups (tracked by class, e.g. academy co-students, townsfolk)
+    # ------------------------------------------------------------------
+    for grp in npc_groups:
+        src = f"npc_group:{grp.id}"
+        if src in excluded_ids:
+            continue
+        is_here = grp.location_id is not None and grp.location_id == chapter.location_id
+        kw_hit = _matches_keywords(trigger_corpus, [grp.name, *grp.trigger_keywords])
+        if is_here or kw_hit or src in pinned_ids:
+            text = f"NPC GROUP [{grp.name}]: {grp.description}"
+            items.append(
+                ContextItem(
+                    source=src,
+                    title=f"NPCs: {grp.name}",
+                    tier="relevant",
+                    reason="Chapter location" if is_here else (f"Triggered by '{kw_hit}'" if kw_hit else "Pinned"),
+                    tokens=estimate_tokens(text),
+                    content=text,
+                )
+            )
 
     # ------------------------------------------------------------------
     # 4. World Locations, Factions, Soft Rules & Items (triggered)
