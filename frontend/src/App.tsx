@@ -10,7 +10,6 @@ import {
   Plus,
   FolderOpen,
   Search,
-  Sparkles,
   Puzzle,
   Sun,
   Moon,
@@ -24,8 +23,10 @@ import { AuditView } from "./components/AuditView";
 import { GitView } from "./components/GitView";
 import { SettingsView } from "./components/SettingsView";
 import { PluginsView } from "./components/PluginsView";
+import { NewNovelChat } from "./components/NewNovelChat";
 
 type ViewKey =
+  | "new_chat"
   | "storyboard"
   | "review"
   | "bible"
@@ -40,9 +41,9 @@ export default function App() {
   const [storyboard, setStoryboard] = useState<Storyboard>({ volumes: [], arcs: [], chapters: [] });
   const [activeChapterId, setActiveChapterId] = useState<string | null>(null);
   const [view, setView] = useState<ViewKey>("storyboard");
-  const [showNewModal, setShowNewModal] = useState(false);
   const [showOpenModal, setShowOpenModal] = useState(false);
   const [openFolderPath, setOpenFolderPath] = useState("");
+  const [openFolderError, setOpenFolderError] = useState("");
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     try {
       return localStorage.getItem("tolstoy_theme") === "dark";
@@ -59,15 +60,6 @@ export default function App() {
       // ignore
     }
   }, [darkMode]);
-
-  // New novel form
-  const [newTitle, setNewTitle] = useState("");
-  const [newGenre, setNewGenre] = useState("Web Novel");
-  const [newPremise, setNewPremise] = useState("");
-  const [newFolder, setNewFolder] = useState("");
-  const [wizardQuestions, setWizardQuestions] = useState<string[]>([]);
-  const [wizardAnswers, setWizardAnswers] = useState("");
-  const [creating, setCreating] = useState(false);
 
   // Search
   const [searchQuery, setSearchQuery] = useState("");
@@ -118,57 +110,6 @@ export default function App() {
     setSearchResults(res);
   };
 
-  const handleCreateNovel = async () => {
-    if (!newTitle.trim()) return;
-    setCreating(true);
-    try {
-      const created = await api.post<{ id: string }>("/novels", {
-        title: newTitle.trim(),
-        genre: newGenre.trim() || "Web Novel",
-        premise: newPremise.trim(),
-        folder_path: newFolder.trim() || undefined,
-      });
-      if (wizardAnswers.trim() && newPremise.trim()) {
-        try {
-          await api.post(`/novels/${created.id}/ai/setup/apply`, {
-            title: newTitle.trim(),
-            pitch: newPremise.trim(),
-            answers: wizardAnswers.trim(),
-          });
-        } catch {
-          // Non-fatal if no AI provider configured yet
-        }
-      }
-      await loadNovels();
-      setActiveNovelId(created.id);
-      setView("storyboard");
-      setShowNewModal(false);
-      setNewTitle("");
-      setNewPremise("");
-      setNewFolder("");
-      setWizardQuestions([]);
-      setWizardAnswers("");
-    } finally {
-      setCreating(false);
-    }
-  };
-
-  const askArchitect = async () => {
-    if (!newPremise.trim()) return;
-    try {
-      const res = await api.post<{ questions: string[] }>("/ai/setup/questions", {
-        pitch: newPremise.trim(),
-      });
-      setWizardQuestions(res.questions || []);
-    } catch {
-      setWizardQuestions([
-        "What tone and psychic distance do you want?",
-        "What narrative shape fits best (weak-to-strong, OP, flat, anti-hero, slice-of-life)?",
-        "Does this story use an explicit power system?",
-      ]);
-    }
-  };
-
   const activeNovel = novels.find((n) => n.id === activeNovelId) || null;
 
   const flowItems: { key: ViewKey; label: string; sub: string; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -216,10 +157,10 @@ export default function App() {
             ))}
           </select>
           <div className="grid grid-cols-2 gap-1.5">
-            <button className="btn-primary justify-center py-1.5 text-[11px]" onClick={() => setShowNewModal(true)}>
+            <button className="btn-primary justify-center py-1.5 text-[11px]" onClick={() => setView("new_chat")}>
               <Plus className="h-3.5 w-3.5" /> New
             </button>
-            <button className="btn-secondary justify-center py-1.5 text-[11px]" onClick={() => setShowOpenModal(true)}>
+            <button className="btn-secondary justify-center py-1.5 text-[11px]" onClick={() => { setOpenFolderError(""); setShowOpenModal(true); }}>
               <FolderOpen className="h-3.5 w-3.5" /> Open
             </button>
           </div>
@@ -310,26 +251,27 @@ export default function App() {
 
       {/* Main Content */}
       <main className="flex-1 overflow-y-auto p-6">
-        {view === "settings" ? (
+        {view === "new_chat" ? (
+          <NewNovelChat
+            onCreated={async (novelId) => {
+              await loadNovels();
+              setActiveNovelId(novelId);
+              setView("storyboard");
+            }}
+            onCancel={activeNovel ? () => setView("storyboard") : undefined}
+          />
+        ) : view === "settings" ? (
           <SettingsView />
         ) : view === "plugins" ? (
           <PluginsView />
         ) : !activeNovel ? (
-          <div className="mx-auto mt-20 max-w-lg rounded-xl border border-stone-800 bg-stone-900 p-8 text-center shadow-sm">
-            <BookOpen className="mx-auto h-10 w-10 text-amber-500" />
-            <h1 className="mt-4 text-2xl font-bold text-stone-100">Welcome to Tolstoy</h1>
-            <p className="mt-2 text-sm text-stone-400">
-              Start a new serialized novel, or open an existing folder. AI handles the heavy lifting while you stay the Director.
-            </p>
-            <div className="mt-6 flex justify-center gap-3">
-              <button className="btn-primary" onClick={() => setShowNewModal(true)}>
-                <Plus className="h-4 w-4" /> Create Novel
-              </button>
-              <button className="btn-secondary" onClick={() => setView("settings")}>
-                <Settings className="h-4 w-4" /> Configure AI
-              </button>
-            </div>
-          </div>
+          <NewNovelChat
+            onCreated={async (novelId) => {
+              await loadNovels();
+              setActiveNovelId(novelId);
+              setView("storyboard");
+            }}
+          />
         ) : view === "storyboard" ? (
           <StoryboardView
             novelId={activeNovel.id}
@@ -365,98 +307,49 @@ export default function App() {
 
       {/* Open Existing Folder Modal */}
       {showOpenModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md space-y-3 rounded-xl border border-stone-700 bg-stone-900 p-6 shadow-2xl">
-            <h3 className="text-lg font-semibold text-stone-100">Open Existing Novel Folder</h3>
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setShowOpenModal(false)}
+          onKeyDown={(e) => e.key === "Escape" && setShowOpenModal(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="open-folder-title"
+            className="w-full max-w-md space-y-3 rounded-xl border border-stone-700 bg-stone-900 p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 id="open-folder-title" className="text-lg font-semibold text-stone-100">Open Existing Novel Folder</h3>
             <p className="text-xs text-stone-400">Enter the absolute path to a folder containing `novel.json`.</p>
+            <label className="sr-only" htmlFor="open-folder-input">Folder path</label>
             <input
+              id="open-folder-input"
               className="input"
               placeholder="/path/to/my-novel"
               value={openFolderPath}
               onChange={(e) => setOpenFolderPath(e.target.value)}
             />
+            {openFolderError && <div className="text-xs text-red-300">{openFolderError}</div>}
             <div className="flex justify-end gap-2">
               <button className="btn-ghost" onClick={() => setShowOpenModal(false)}>Cancel</button>
               <button
                 className="btn-primary"
                 onClick={async () => {
                   if (!openFolderPath.trim()) return;
-                  const res = await api.post<{ id: string }>("/novels/open", { folder_path: openFolderPath.trim() });
-                  await loadNovels();
-                  setActiveNovelId(res.id);
-                  setShowOpenModal(false);
-                  setOpenFolderPath("");
+                  setOpenFolderError("");
+                  try {
+                    const res = await api.post<{ id: string }>("/novels/open", { folder_path: openFolderPath.trim() });
+                    await loadNovels();
+                    setActiveNovelId(res.id);
+                    setView("storyboard");
+                    setShowOpenModal(false);
+                    setOpenFolderPath("");
+                  } catch (e) {
+                    setOpenFolderError(e instanceof Error ? e.message : "Could not open that folder.");
+                  }
                 }}
               >
                 Open Novel
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* New Novel / Story Architect Modal */}
-      {showNewModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-lg space-y-4 rounded-xl border border-stone-700 bg-stone-900 p-6 shadow-2xl">
-            <div>
-              <h3 className="text-lg font-semibold text-stone-100">Create Novel &amp; Story Architect</h3>
-              <p className="text-xs text-stone-400">
-                Creates a portable plain-file folder with its own internal Git repo.
-              </p>
-            </div>
-            <div className="space-y-3">
-              <input
-                className="input"
-                placeholder="Novel title..."
-                value={newTitle}
-                onChange={(e) => setNewTitle(e.target.value)}
-              />
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  className="input"
-                  placeholder="Genre (e.g. Progression Fantasy)"
-                  value={newGenre}
-                  onChange={(e) => setNewGenre(e.target.value)}
-                />
-                <input
-                  className="input"
-                  placeholder="Folder path (optional)"
-                  value={newFolder}
-                  onChange={(e) => setNewFolder(e.target.value)}
-                />
-              </div>
-              <textarea
-                className="input h-20"
-                placeholder="Pitch your story in plain language..."
-                value={newPremise}
-                onChange={(e) => setNewPremise(e.target.value)}
-              />
-              <button className="btn-secondary text-xs" onClick={askArchitect}>
-                <Sparkles className="h-3.5 w-3.5 text-amber-400" /> Ask Story Architect Questions (Optional)
-              </button>
-              {wizardQuestions.length > 0 && (
-                <div className="space-y-2 rounded border border-stone-800 bg-stone-950 p-3 text-xs">
-                  <ul className="list-inside list-disc space-y-1 text-amber-200">
-                    {wizardQuestions.map((q, i) => (
-                      <li key={i}>{q}</li>
-                    ))}
-                  </ul>
-                  <textarea
-                    className="input h-16"
-                    placeholder="Your quick answers (AI will auto-configure Storyboard, Characters, World, Rules)..."
-                    value={wizardAnswers}
-                    onChange={(e) => setWizardAnswers(e.target.value)}
-                  />
-                </div>
-              )}
-            </div>
-            <div className="flex justify-end gap-2">
-              <button className="btn-ghost" onClick={() => setShowNewModal(false)}>
-                Cancel
-              </button>
-              <button className="btn-primary" onClick={handleCreateNovel} disabled={creating || !newTitle.trim()}>
-                {creating ? "Creating..." : "Create Novel"}
               </button>
             </div>
           </div>

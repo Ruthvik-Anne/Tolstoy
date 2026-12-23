@@ -30,15 +30,19 @@ def _extract_json(text: str) -> dict[str, Any]:
 
 async def generate_setup_questions(pitch: str) -> dict[str, Any]:
     sys_prompt = (
-        "You are Tolstoy's Story Architect. Given a plain-language novel pitch, ask 3-5 sharp clarifying questions "
-        "to nail down tone, narrative shape (weak-to-strong, OP, flat, villain, slice-of-life, ensemble, time loop, mystery), "
-        "stakes, and whether a power system is needed. Return JSON with keys: detected_shape, has_power_system, questions (list of strings)."
+        "You are Tolstoy's Story Architect. Given a plain-language novel pitch, do two things:\n"
+        "1. Suggest 3-4 evocative, marketable novel titles tailored to the pitch.\n"
+        "2. Ask 3-5 sharp clarifying questions to nail down tone, narrative shape (weak-to-strong, OP, flat, villain, "
+        "slice-of-life, ensemble, time loop, mystery), stakes, and whether a power system is needed.\n"
+        "Return strict JSON with keys: suggested_titles (list of 3-4 strings), detected_shape (str), "
+        "has_power_system (bool), questions (list of strings)."
     )
     res = await generate_with_role("planner", sys_prompt, f"Pitch:\n{pitch}")
     try:
         parsed = _extract_json(res["text"])
     except Exception:
         parsed = {
+            "suggested_titles": [],
             "detected_shape": "custom",
             "has_power_system": False,
             "questions": [
