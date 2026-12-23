@@ -45,11 +45,16 @@ export function ModulesView({ novelId, module }: { novelId: string; module: Modu
     setJsonMode(false);
     setRegIssues([]);
     setTlIssues([]);
-    api.get<unknown>(`/novels/${novelId}/modules/${module}`).then((res) => {
-      if (!active) return;
-      setData(res);
-      setRawJson(JSON.stringify(res, null, 2));
-    });
+    api.get<unknown>(`/novels/${novelId}/modules/${module}`)
+      .then((res) => {
+        if (!active) return;
+        setData(res);
+        setRawJson(JSON.stringify(res, null, 2));
+      })
+      .catch((e) => {
+        if (!active) return;
+        setStatusMsg(`Failed to load ${module}: ${e instanceof Error ? e.message : String(e)}`);
+      });
     if (module === "progress" || module === "world" || module === "timeline") {
       api.get<Character[]>(`/novels/${novelId}/modules/characters`).then((res) => {
         if (active) setCharacters(res);
@@ -61,10 +66,14 @@ export function ModulesView({ novelId, module }: { novelId: string; module: Modu
   }, [novelId, module]);
 
   const save = async (next: unknown) => {
-    const saved = await api.put<unknown>(`/novels/${novelId}/modules/${module}`, next);
-    setData(saved);
-    setRawJson(JSON.stringify(saved, null, 2));
-    setStatusMsg("Saved & auto-committed to novel Git repo.");
+    try {
+      const saved = await api.put<unknown>(`/novels/${novelId}/modules/${module}`, next);
+      setData(saved);
+      setRawJson(JSON.stringify(saved, null, 2));
+      setStatusMsg("Saved & auto-committed to novel Git repo.");
+    } catch (e) {
+      setStatusMsg(`Save failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
   };
 
   const saveRawJson = async () => {
@@ -297,7 +306,7 @@ function CharactersPanel({ items, onSave }: { items: Character[]; onSave: (x: Ch
               </div>
               <div className="flex gap-1">
                 <button className="btn-secondary text-[11px]" onClick={() => setEditing(c)}>Edit</button>
-                <button className="btn-ghost p-1 text-stone-500 hover:text-red-400" onClick={() => onSave(items.filter((x) => x.id !== c.id))}>
+                <button aria-label={`Delete character ${c.name}`} className="btn-ghost p-2 text-stone-500 hover:text-red-400" onClick={() => onSave(items.filter((x) => x.id !== c.id))}>
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
               </div>
@@ -417,7 +426,7 @@ function ProgressPanel({
                 {d.rank_change && <span className="ml-2 badge bg-emerald-950 text-emerald-300">Rank → {d.rank_change}</span>}
                 {d.skills_unlocked.map((s) => <span key={s} className="ml-1 badge bg-blue-950 text-blue-300">+{s}</span>)}
               </div>
-              <button className="btn-ghost p-1 text-stone-500 hover:text-red-400" onClick={() => onSave(deltas.filter((x) => x.id !== d.id))}>
+              <button aria-label={`Delete progress delta ${d.summary}`} className="btn-ghost p-2 text-stone-500 hover:text-red-400" onClick={() => onSave(deltas.filter((x) => x.id !== d.id))}>
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
             </div>
@@ -449,7 +458,7 @@ function SystemsPanel({ systems, onSave }: { systems: PowerSystem[]; onSave: (x:
         <div key={sys.id} className="card space-y-2">
           <div className="flex items-center justify-between">
             <div className="text-sm font-semibold text-stone-100">{sys.name}</div>
-            <button className="btn-ghost p-1 text-stone-500 hover:text-red-400" onClick={() => onSave(systems.filter((x) => x.id !== sys.id))}>
+            <button aria-label={`Delete power system ${sys.name}`} className="btn-ghost p-2 text-stone-500 hover:text-red-400" onClick={() => onSave(systems.filter((x) => x.id !== sys.id))}>
               <Trash2 className="h-3.5 w-3.5" />
             </button>
           </div>
@@ -496,7 +505,7 @@ function WorldPanel({ world, onSave }: { world: WorldData; onSave: (x: WorldData
         {world.locations.map((l) => (
           <div key={l.id} className="flex items-center justify-between rounded bg-stone-950 p-2">
             <div><strong className="text-stone-100">{l.name}</strong> <span className="text-stone-500">({l.region})</span><div className="text-stone-400">{l.description}</div></div>
-            <button className="text-stone-500 hover:text-red-400" onClick={() => onSave({ ...world, locations: world.locations.filter((x) => x.id !== l.id) })}><Trash2 className="h-3.5 w-3.5" /></button>
+            <button aria-label={`Delete location ${l.name}`} className="btn-ghost p-2 text-stone-500 hover:text-red-400" onClick={() => onSave({ ...world, locations: world.locations.filter((x) => x.id !== l.id) })}><Trash2 className="h-3.5 w-3.5" /></button>
           </div>
         ))}
       </div>
@@ -520,7 +529,7 @@ function WorldPanel({ world, onSave }: { world: WorldData; onSave: (x: WorldData
         {world.rules.map((r) => (
           <div key={r.id} className="flex items-center justify-between rounded bg-stone-950 p-2">
             <div><span className="badge bg-stone-800 text-amber-300 mr-1.5">{r.layer}</span><strong className="text-stone-100">{r.title}</strong><div className="text-stone-400">{r.description}</div></div>
-            <button className="text-stone-500 hover:text-red-400" onClick={() => onSave({ ...world, rules: world.rules.filter((x) => x.id !== r.id) })}><Trash2 className="h-3.5 w-3.5" /></button>
+            <button aria-label={`Delete rule ${r.title}`} className="btn-ghost p-2 text-stone-500 hover:text-red-400" onClick={() => onSave({ ...world, rules: world.rules.filter((x) => x.id !== r.id) })}><Trash2 className="h-3.5 w-3.5" /></button>
           </div>
         ))}
       </div>
@@ -648,7 +657,7 @@ function TimelinePanel({ timeline, issues, onSave }: { timeline: TimelineData; i
               <span className="ml-1 badge bg-stone-800 text-stone-400">{ev.swimlane}</span>
               {ev.description && <div className="text-stone-400 mt-0.5">{ev.description}</div>}
             </div>
-            <button className="btn-ghost p-1 text-stone-500 hover:text-red-400" onClick={() => onSave({ ...timeline, events: timeline.events.filter((x) => x.id !== ev.id) })}>
+            <button aria-label={`Delete timeline event ${ev.title}`} className="btn-ghost p-2 text-stone-500 hover:text-red-400" onClick={() => onSave({ ...timeline, events: timeline.events.filter((x) => x.id !== ev.id) })}>
               <Trash2 className="h-3.5 w-3.5" />
             </button>
           </div>
@@ -811,7 +820,7 @@ function NotesPanel({ notes, onSave }: { notes: NoteItem[]; onSave: (x: NoteItem
           <div key={n.id} className="card space-y-1 text-xs">
             <div className="flex items-center justify-between">
               <div className="font-semibold text-stone-100">{n.title}</div>
-              <button className="btn-ghost p-1 text-stone-500 hover:text-red-400" onClick={() => onSave(notes.filter((x) => x.id !== n.id))}><Trash2 className="h-3.5 w-3.5" /></button>
+              <button aria-label={`Delete note ${n.title}`} className="btn-ghost p-2 text-stone-500 hover:text-red-400" onClick={() => onSave(notes.filter((x) => x.id !== n.id))}><Trash2 className="h-3.5 w-3.5" /></button>
             </div>
             <p className="whitespace-pre-wrap text-stone-300">{n.content}</p>
           </div>

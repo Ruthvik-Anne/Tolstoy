@@ -158,7 +158,7 @@ export function PluginsView() {
                     {m.enabled ? "On" : "Off"}
                   </label>
                   {rec.source === "user" && (
-                    <button className="btn-ghost p-1 text-stone-500 hover:text-red-400" onClick={() => remove(m.id)}>
+                    <button aria-label={`Uninstall plugin ${m.name}`} className="btn-ghost p-2 text-stone-500 hover:text-red-400" onClick={() => remove(m.id)}>
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   )}

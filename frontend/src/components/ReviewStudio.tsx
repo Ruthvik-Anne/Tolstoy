@@ -444,23 +444,23 @@ export function ReviewStudio({ novelId, chapterId, onChapterSaved }: Props) {
           </div>
           {statusMsg && <div className="mt-0.5 text-[11px] text-amber-300/90">{statusMsg}</div>}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           <button className="btn-secondary" onClick={() => setShowBrief(!showBrief)}>
-            {showBrief ? "Hide Brief" : "Edit Brief"}
+            {showBrief ? "Hide Brief" : "Brief"}
           </button>
           <button className="btn-secondary" onClick={() => handleSave(false)} disabled={busy}>
             <Save className="h-3.5 w-3.5" /> Save
           </button>
-          <button className="btn-secondary" onClick={() => handleSave(true)} disabled={busy}>
+          <button className="btn-secondary hidden sm:inline-flex" onClick={() => handleSave(true)} disabled={busy}>
             <History className="h-3.5 w-3.5" /> Snapshot
           </button>
           <button className="btn-primary" onClick={handleDraft} disabled={busy}>
-            <Sparkles className="h-3.5 w-3.5" /> AI Draft
+            <Sparkles className="h-3.5 w-3.5" /> Draft
           </button>
           <button className="btn-primary" onClick={handleFullPipeline} disabled={busy} title="Subtext → Draft → Auto-Repair → Critic">
-            <Wand2 className="h-3.5 w-3.5" /> Run Harness
+            <Wand2 className="h-3.5 w-3.5" /> Harness
           </button>
-          <button className="btn-secondary" onClick={handleAutoRepair} disabled={busy}>
+          <button className="btn-secondary hidden xl:inline-flex" onClick={handleAutoRepair} disabled={busy}>
             <Wrench className="h-3.5 w-3.5" /> Auto-Repair
           </button>
         </div>
@@ -559,6 +559,7 @@ export function ReviewStudio({ novelId, chapterId, onChapterSaved }: Props) {
       <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-12">
         <div className="flex min-h-0 flex-col rounded-lg border border-stone-800 bg-stone-900/40 lg:col-span-8">
           <textarea
+            aria-label="Chapter prose editor"
             className="h-full w-full resize-none bg-transparent p-6 font-serif text-[16px] leading-8 text-stone-100 placeholder-stone-600 focus:outline-none"
             placeholder="Begin prose here — or click AI Draft to generate from your chapter brief & triggered canon context..."
             value={prose}

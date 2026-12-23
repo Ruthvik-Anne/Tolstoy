@@ -13,6 +13,8 @@ import {
   Puzzle,
   Sun,
   Moon,
+  Menu,
+  X,
 } from "lucide-react";
 import { api } from "./lib/api";
 import { NovelSummary, Storyboard } from "./lib/types";
@@ -44,6 +46,7 @@ export default function App() {
   const [showOpenModal, setShowOpenModal] = useState(false);
   const [openFolderPath, setOpenFolderPath] = useState("");
   const [openFolderError, setOpenFolderError] = useState("");
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     try {
       return localStorage.getItem("tolstoy_theme") === "dark";
@@ -120,10 +123,50 @@ export default function App() {
     { key: "git", label: "History", sub: "Checkpoints & branches", icon: GitBranch },
   ];
 
+  const navigate = (next: ViewKey) => {
+    setView(next);
+    setMobileNavOpen(false);
+  };
+
   return (
-    <div className="flex h-screen overflow-hidden bg-stone-950 text-stone-100">
+    <div className="flex h-screen flex-col overflow-hidden bg-stone-950 text-stone-100 md:flex-row">
+      {/* Mobile Header Bar */}
+      <header className="flex items-center justify-between border-b border-stone-800 bg-stone-900 px-4 py-2.5 md:hidden">
+        <button
+          className="btn-ghost p-2"
+          aria-label="Open navigation menu"
+          onClick={() => setMobileNavOpen(true)}
+        >
+          <Menu className="h-5 w-5" />
+        </button>
+        <div className="flex items-center gap-2">
+          <BookOpen className="h-4 w-4 text-amber-500" />
+          <span className="text-sm font-bold text-stone-100">Tolstoy</span>
+        </div>
+        <button
+          className="btn-ghost p-2"
+          aria-label={darkMode ? "Switch to Light Theme" : "Switch to Dark Theme"}
+          onClick={() => setDarkMode((d) => !d)}
+        >
+          {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+        </button>
+      </header>
+
+      {/* Mobile Scrim */}
+      {mobileNavOpen && (
+        <div
+          className="fixed inset-0 z-30 bg-black/40 md:hidden"
+          onClick={() => setMobileNavOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
       {/* Calm, Flow-First Sidebar */}
-      <aside className="flex w-60 shrink-0 flex-col border-r border-stone-800 bg-stone-900/80">
+      <aside
+        className={`fixed inset-y-0 left-0 z-40 flex w-64 shrink-0 flex-col border-r border-stone-800 bg-stone-900 transition-transform md:static md:w-60 md:translate-x-0 md:bg-stone-900/80 ${
+          mobileNavOpen ? "translate-x-0" : "-translate-x-full"
+        }`}
+      >
         {/* Brand + Theme Toggle */}
         <div className="flex items-center justify-between border-b border-stone-800 px-4 py-3.5">
           <div className="flex items-center gap-2">
@@ -133,18 +176,30 @@ export default function App() {
               <div className="text-[10px] text-stone-500">Web Novel Studio</div>
             </div>
           </div>
-          <button
-            className="btn-ghost p-1.5"
-            title={darkMode ? "Switch to Light Theme" : "Switch to Dark Theme"}
-            onClick={() => setDarkMode((d) => !d)}
-          >
-            {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              className="btn-ghost p-2"
+              title={darkMode ? "Switch to Light Theme" : "Switch to Dark Theme"}
+              aria-label={darkMode ? "Switch to Light Theme" : "Switch to Dark Theme"}
+              onClick={() => setDarkMode((d) => !d)}
+            >
+              {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+            <button
+              className="btn-ghost p-2 md:hidden"
+              aria-label="Close navigation menu"
+              onClick={() => setMobileNavOpen(false)}
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         {/* Compact Novel Picker + Actions */}
         <div className="space-y-2 border-b border-stone-800 p-3">
+          <label className="sr-only" htmlFor="active-novel-select">Active novel</label>
           <select
+            id="active-novel-select"
             className="input text-xs font-medium"
             value={activeNovelId || ""}
             onChange={(e) => setActiveNovelId(e.target.value || null)}
@@ -157,16 +212,18 @@ export default function App() {
             ))}
           </select>
           <div className="grid grid-cols-2 gap-1.5">
-            <button className="btn-primary justify-center py-1.5 text-[11px]" onClick={() => setView("new_chat")}>
+            <button className="btn-primary justify-center py-1.5 text-[11px]" onClick={() => navigate("new_chat")}>
               <Plus className="h-3.5 w-3.5" /> New
             </button>
-            <button className="btn-secondary justify-center py-1.5 text-[11px]" onClick={() => { setOpenFolderError(""); setShowOpenModal(true); }}>
+            <button className="btn-secondary justify-center py-1.5 text-[11px]" onClick={() => { setOpenFolderError(""); setShowOpenModal(true); setMobileNavOpen(false); }}>
               <FolderOpen className="h-3.5 w-3.5" /> Open
             </button>
           </div>
           {activeNovel && (
             <div className="relative">
+              <label className="sr-only" htmlFor="canon-search-input">Search canon</label>
               <input
+                id="canon-search-input"
                 className="input pl-7 text-xs"
                 placeholder="Search canon..."
                 value={searchQuery}
@@ -207,7 +264,7 @@ export default function App() {
             return (
               <button
                 key={item.key}
-                onClick={() => setView(item.key)}
+                onClick={() => navigate(item.key)}
                 className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors ${
                   active
                     ? "bg-amber-600/20 text-amber-400"
@@ -227,7 +284,7 @@ export default function App() {
         {/* Footer System Links */}
         <div className="space-y-1 border-t border-stone-800 p-3">
           <button
-            onClick={() => setView("plugins")}
+            onClick={() => navigate("plugins")}
             className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
               view === "plugins"
                 ? "bg-amber-600/20 text-amber-400"
@@ -237,7 +294,7 @@ export default function App() {
             <Puzzle className="h-3.5 w-3.5" /> Plugins
           </button>
           <button
-            onClick={() => setView("settings")}
+            onClick={() => navigate("settings")}
             className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
               view === "settings"
                 ? "bg-amber-600/20 text-amber-400"
