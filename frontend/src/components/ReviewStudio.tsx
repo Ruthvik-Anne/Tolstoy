@@ -67,6 +67,12 @@ export function ReviewStudio({ novelId, chapterId, onChapterSaved }: Props) {
     { id: string; plugin_name: string; label: string; directive: string }[]
   >([]);
   const [showBrief, setShowBrief] = useState(false);
+  const [extractedState, setExtractedState] = useState<{
+    deltas: Record<string, unknown>[];
+    new_facts: Record<string, unknown>[];
+  } | null>(null);
+  const [rehearsalPrompt, setRehearsalPrompt] = useState("");
+  const [newLockSpan, setNewLockSpan] = useState("");
 
   const load = useCallback(async () => {
     const data = await api.get<{
@@ -287,14 +293,92 @@ export function ReviewStudio({ novelId, chapterId, onChapterSaved }: Props) {
     setBusy(true);
     setStatusMsg("Extracting post-approval state deltas...");
     try {
-      const res = await api.post<{ proposed: unknown; cost_usd: number }>(
-        `/novels/${novelId}/ai/state-extract/${chapterId}`
-      );
+      const res = await api.post<{
+        proposed: { deltas?: Record<string, unknown>[]; new_facts?: Record<string, unknown>[] };
+        cost_usd: number;
+      }>(`/novels/${novelId}/ai/state-extract/${chapterId}`);
+      setExtractedState({
+        deltas: res.proposed?.deltas || [],
+        new_facts: res.proposed?.new_facts || [],
+      });
       setAiOutput(JSON.stringify(res.proposed, null, 2));
       setRightTab("ai");
-      setStatusMsg(`State deltas extracted ($${res.cost_usd.toFixed(4)}).`);
+      setStatusMsg(`State deltas extracted ($${res.cost_usd.toFixed(4)}). Click Apply State to commit.`);
     } catch (e) {
       setStatusMsg(e instanceof Error ? e.message : "State extract failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleApplyState = async () => {
+    if (!extractedState) return;
+    setBusy(true);
+    try {
+      const res = await api.post<{ added_deltas: number; added_facts: number; regression_status: string }>(
+        `/novels/${novelId}/ai/state-apply/${chapterId}`,
+        extractedState
+      );
+      setExtractedState(null);
+      setStatusMsg(`Applied +${res.added_deltas} delta(s), +${res.added_facts} fact(s). Regression: ${res.regression_status}.`);
+      await load();
+      onChapterSaved();
+    } catch (e) {
+      setStatusMsg(e instanceof Error ? e.message : "Apply state failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleFullPipeline = async () => {
+    setBusy(true);
+    setStatusMsg("Running full harness pipeline (Subtext → Draft → Auto-Repair → Critic)...");
+    try {
+      const res = await api.post<{
+        prose: string;
+        repair_passes_run: number;
+        total_cost_usd: number;
+        critique: string;
+        trace: unknown[];
+      }>(`/novels/${novelId}/ai/pipeline/${chapterId}`, {
+        extra_direction: extraDir,
+        include_subtext: true,
+        max_repair_passes: 2,
+        run_critic: true,
+      });
+      setProse(res.prose);
+      setAiOutput(
+        `PIPELINE TRACE:\n${JSON.stringify(res.trace, null, 2)}` +
+          (res.critique ? `\n\nCRITIC NOTES:\n${res.critique}` : "")
+      );
+      setRightTab("ai");
+      setStatusMsg(`Pipeline complete (${res.repair_passes_run} repair pass(es), $${res.total_cost_usd.toFixed(4)}).`);
+      await load();
+      onChapterSaved();
+    } catch (e) {
+      setStatusMsg(e instanceof Error ? e.message : "Pipeline failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRehearsal = async () => {
+    if (!rehearsalPrompt.trim() || !chapter) return;
+    setBusy(true);
+    setStatusMsg("Running in-character roleplay rehearsal...");
+    try {
+      const res = await api.post<{ transcript: string; cost_usd: number }>(
+        `/novels/${novelId}/ai/rehearsal/${chapterId}`,
+        {
+          character_ids: chapter.present_character_ids,
+          prompt: rehearsalPrompt.trim(),
+        }
+      );
+      setAiOutput(res.transcript);
+      setRightTab("ai");
+      setStatusMsg(`Rehearsal complete ($${res.cost_usd.toFixed(4)}).`);
+    } catch (e) {
+      setStatusMsg(e instanceof Error ? e.message : "Rehearsal failed");
     } finally {
       setBusy(false);
     }
@@ -373,6 +457,9 @@ export function ReviewStudio({ novelId, chapterId, onChapterSaved }: Props) {
           <button className="btn-primary" onClick={handleDraft} disabled={busy}>
             <Sparkles className="h-3.5 w-3.5" /> AI Draft
           </button>
+          <button className="btn-primary" onClick={handleFullPipeline} disabled={busy} title="Subtext → Draft → Auto-Repair → Critic">
+            <Wand2 className="h-3.5 w-3.5" /> Run Harness
+          </button>
           <button className="btn-secondary" onClick={handleAutoRepair} disabled={busy}>
             <Wrench className="h-3.5 w-3.5" /> Auto-Repair
           </button>
@@ -432,6 +519,40 @@ export function ReviewStudio({ novelId, chapterId, onChapterSaved }: Props) {
             <button className="btn-primary shrink-0" onClick={saveChapterMeta} disabled={busy}>
               Save Brief
             </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 border-t border-stone-800 pt-2">
+            <span className="text-[11px] text-stone-400">Locked spans:</span>
+            {chapter.locked_spans.map((sp, idx) => (
+              <span key={idx} className="badge bg-amber-950/50 text-amber-200">
+                {sp}
+                <button
+                  className="ml-1 text-stone-400 hover:text-red-300"
+                  onClick={() =>
+                    setChapter({
+                      ...chapter,
+                      locked_spans: chapter.locked_spans.filter((_, i) => i !== idx),
+                    })
+                  }
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+            <input
+              className="input w-48 py-1 text-[11px]"
+              placeholder="Add phrase to lock..."
+              value={newLockSpan}
+              onChange={(e) => setNewLockSpan(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && newLockSpan.trim()) {
+                  setChapter({
+                    ...chapter,
+                    locked_spans: [...chapter.locked_spans, newLockSpan.trim()],
+                  });
+                  setNewLockSpan("");
+                }
+              }}
+            />
           </div>
         </div>
       )}
@@ -694,6 +815,25 @@ export function ReviewStudio({ novelId, chapterId, onChapterSaved }: Props) {
                     <button className="btn-secondary justify-center text-[11px]" onClick={() => handleEditorial("proofread")} disabled={busy}>Proofread</button>
                     <button className="btn-secondary justify-center text-[11px]" onClick={handleSubtext} disabled={busy}>Subtext Primer</button>
                     <button className="btn-secondary justify-center text-[11px]" onClick={handleExtractState} disabled={busy}>Extract State</button>
+                  </div>
+                  {extractedState && (
+                    <button className="btn-primary w-full justify-center text-[11px]" onClick={handleApplyState} disabled={busy}>
+                      <Check className="h-3 w-3" /> Apply Extracted State ({extractedState.deltas.length}d, {extractedState.new_facts.length}f)
+                    </button>
+                  )}
+                </div>
+                <div className="space-y-1.5 rounded border border-stone-800 bg-stone-950/60 p-2.5">
+                  <div className="font-medium text-stone-200">In-Character Roleplay Rehearsal</div>
+                  <div className="flex gap-1.5">
+                    <input
+                      className="input text-xs"
+                      placeholder="Scenario (e.g. Mara confronts Hale)..."
+                      value={rehearsalPrompt}
+                      onChange={(e) => setRehearsalPrompt(e.target.value)}
+                    />
+                    <button className="btn-secondary shrink-0 text-[11px]" onClick={handleRehearsal} disabled={busy}>
+                      Rehearse
+                    </button>
                   </div>
                 </div>
                 {aiOutput && (

@@ -131,3 +131,51 @@ def test_50_chapter_stress_regression(tmp_path: Path):
     assert report.total_chapters == 50
     assert report.health_score == 100
     assert elapsed < 3.0, f"50-chapter audit took too long: {elapsed:.2f}s"
+
+
+def test_trait_drift_and_full_harness_pipeline(tmp_path: Path, monkeypatch):
+    from unittest.mock import AsyncMock, patch
+
+    monkeypatch.setenv("TOLSTOY_HOME", str(tmp_path / "home"))
+    store = NovelFileStore(tmp_path / "trait_nvl")
+    store.initialize(NovelMetadata(title="Trait Drift Novel"))
+    ch_obj = Character(id="chr_m", name="Mara", role="protagonist")
+    ch_obj.physical.eye_color = "gray"
+    store.save_characters([ch_obj])
+    c1 = ChapterCard(id="ch_1", number=1, title="Eyes", pov_character_id="chr_m", present_character_ids=["chr_m"])
+    store.save_storyboard(Storyboard(chapters=[c1]))
+    store.save_chapter_prose("ch_1", "Mara blinked her bright green eyes against the glare.", c1)
+
+    issues = run_regression_tests(store)
+    assert any(i.category == "trait" for i in issues)
+
+    # Full multi-agent harness pipeline via API (triggers auto-repair on AI-tell prose)
+    client = TestClient(app)
+    nid = client.post("/api/novels", json={"title": "Pipeline Test"}).json()["id"]
+    ch_id = client.get(f"/api/novels/{nid}/storyboard").json()["chapters"][0]["id"]
+
+    call_responses = [
+        {"text": "Wants: survival\nHiding: forged pass\nLeak: taps ring", "provider_id": "ollama", "model": "m", "input_tokens": 10, "output_tokens": 10, "cost_usd": 0.0},
+        {"text": "It wasn't fear, it was a tapestry. It wasn't cold, it was a testament. It wasn't dark, it was a beacon.", "provider_id": "ollama", "model": "m", "input_tokens": 20, "output_tokens": 20, "cost_usd": 0.0},
+        {"text": "Rain hissed off the iron eaves. She gripped her coat and slipped past the watchman.", "provider_id": "ollama", "model": "m", "input_tokens": 20, "output_tokens": 20, "cost_usd": 0.0},
+        {"text": "Sharp opening beat; watchman tension works well.", "provider_id": "ollama", "model": "m", "input_tokens": 20, "output_tokens": 10, "cost_usd": 0.0},
+    ]
+    with patch("app.ai.agents.prompts.generate_with_role", new=AsyncMock(side_effect=call_responses)):
+        resp = client.post(
+            f"/api/novels/{nid}/ai/pipeline/{ch_id}",
+            json={"include_subtext": True, "max_repair_passes": 2, "run_critic": True},
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["repair_passes_run"] == 1
+        assert "Rain hissed off the iron eaves" in data["prose"]
+        assert "watchman tension" in data["critique"]
+        assert len(data["trace"]) >= 4
+
+    # Plugin spark action resolution works
+    with patch("app.ai.agents.prompts.generate_with_role", new=AsyncMock(return_value=call_responses[2])):
+        sp = client.post(
+            f"/api/novels/{nid}/ai/spark/{ch_id}",
+            json={"selected_text": "She noticed the gate.", "action": "pacing-tightener:cut_filters"},
+        )
+        assert sp.status_code == 200

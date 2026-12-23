@@ -47,6 +47,8 @@ export default function App() {
   const [activeChapterId, setActiveChapterId] = useState<string | null>(null);
   const [view, setView] = useState<ViewKey>("storyboard");
   const [showNewModal, setShowNewModal] = useState(false);
+  const [openFolderPath, setOpenFolderPath] = useState("");
+  const [showOpenModal, setShowOpenModal] = useState(false);
 
   // New novel form
   const [newTitle, setNewTitle] = useState("");
@@ -238,6 +240,12 @@ export default function App() {
           >
             <Plus className="h-3.5 w-3.5" /> New Novel / Setup
           </button>
+          <button
+            className="btn-secondary w-full justify-center text-[11px]"
+            onClick={() => setShowOpenModal(true)}
+          >
+            Open Existing Folder
+          </button>
           {activeNovel && (
             <div className="relative">
               <input
@@ -357,6 +365,36 @@ export default function App() {
       </main>
 
       {/* New Novel / Story Architect Modal */}
+      {showOpenModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div className="w-full max-w-md space-y-3 rounded-xl border border-stone-700 bg-stone-900 p-6 shadow-2xl">
+            <h3 className="text-lg font-semibold text-stone-100">Open Existing Novel Folder</h3>
+            <p className="text-xs text-stone-400">Enter the absolute path to a folder containing `novel.json`.</p>
+            <input
+              className="input"
+              placeholder="/path/to/my-novel"
+              value={openFolderPath}
+              onChange={(e) => setOpenFolderPath(e.target.value)}
+            />
+            <div className="flex justify-end gap-2">
+              <button className="btn-ghost" onClick={() => setShowOpenModal(false)}>Cancel</button>
+              <button
+                className="btn-primary"
+                onClick={async () => {
+                  if (!openFolderPath.trim()) return;
+                  const res = await api.post<{ id: string }>("/novels/open", { folder_path: openFolderPath.trim() });
+                  await loadNovels();
+                  setActiveNovelId(res.id);
+                  setShowOpenModal(false);
+                  setOpenFolderPath("");
+                }}
+              >
+                Open Novel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {showNewModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
           <div className="w-full max-w-lg space-y-4 rounded-xl border border-stone-700 bg-stone-900 p-6 shadow-2xl">

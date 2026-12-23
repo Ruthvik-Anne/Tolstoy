@@ -128,6 +128,40 @@ def run_regression_tests(
                             )
                         )
 
+        # 3b. Physical trait drift check (eye color)
+        if is_target and "trait" in enabled_cats and prose_lower:
+            color_words = ("blue", "green", "gray", "grey", "brown", "amber", "hazel", "red", "violet", "black", "gold")
+            for char in chars:
+                canon_eye = char.physical.eye_color.strip().lower()
+                if not canon_eye:
+                    continue
+                for name in [char.name, *char.aliases]:
+                    if not name:
+                        continue
+                    for tm in re.finditer(
+                        rf"\b{re.escape(name)}\b[^.!?]{{0,60}}\b({'|'.join(color_words)})\s+eyes\b",
+                        prose,
+                        re.IGNORECASE,
+                    ):
+                        found_color = tm.group(1).lower()
+                        # Normalize grey/gray equivalence
+                        norm_found = "gray" if found_color == "grey" else found_color
+                        norm_canon = "gray" if canon_eye == "grey" else canon_eye
+                        if norm_found != norm_canon:
+                            issues.append(
+                                RegressionIssue(
+                                    test_id="builtin_trait",
+                                    test_name="Physical Trait Drift",
+                                    category="trait",
+                                    severity="warning",
+                                    chapter_number=ch.number,
+                                    message=f"Trait drift for '{char.name}': prose says '{found_color} eyes' but canon is '{canon_eye}'.",
+                                    evidence=tm.group(0)[:100],
+                                    suggestion=f"Update prose to '{canon_eye} eyes' or record a trait_updates ProgressDelta.",
+                                )
+                            )
+                            break
+
         # 4. Travel feasibility check
         if ch.location_id:
             for cid in set(ch.present_character_ids + ([ch.pov_character_id] if ch.pov_character_id else [])):

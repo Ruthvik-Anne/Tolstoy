@@ -181,6 +181,14 @@ class NovelFileStore:
                 rule_type="builtin",
                 severity="warning",
             ),
+            RegressionTest(
+                id="builtin_trait",
+                name="Physical Trait Drift",
+                category="trait",
+                description="Flags conflicting eye/hair color descriptions near a character's name.",
+                rule_type="builtin",
+                severity="warning",
+            ),
         ]
 
     # --- Metadata ---

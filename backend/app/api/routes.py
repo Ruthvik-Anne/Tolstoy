@@ -1288,6 +1288,121 @@ async def ai_draft_stream(novel_id: str, chapter_id: str, body: DraftBody) -> St
     return StreamingResponse(event_gen(), media_type="text/event-stream")
 
 
+class PipelineBody(BaseModel):
+    extra_direction: str = ""
+    token_budget: int = 6000
+    include_subtext: bool = True
+    max_repair_passes: int = 2
+    run_critic: bool = True
+    critic_persona: str = "beta_reader"
+
+
+@router.post("/novels/{novel_id}/ai/pipeline/{chapter_id}")
+async def ai_full_pipeline(novel_id: str, chapter_id: str, body: PipelineBody) -> dict[str, Any]:
+    """Full Tolstoy multi-agent harness: Subtext -> Draft -> Deterministic Checks -> Auto-Repair Loop -> Critic."""
+    store = _resolve_novel_store(novel_id)
+    sb, ch = _get_chapter(store, chapter_id)
+    NovelGitRepo(store.root).commit(f"chore: safety save before harness pipeline Ch {ch.number}")
+
+    trace: list[dict[str, Any]] = []
+    total_cost = 0.0
+    subtext_card = ""
+
+    # 1. Subtext primer
+    if body.include_subtext:
+        try:
+            sp = await run_subtext_primer(store, ch, ch.brief or body.extra_direction or "Advance scene stakes")
+            subtext_card = sp["card"]
+            total_cost += float(sp.get("cost_usd", 0.0))
+            trace.append({"stage": "subtext_primer", "status": "ok", "cost_usd": sp.get("cost_usd", 0.0)})
+        except Exception as exc:
+            trace.append({"stage": "subtext_primer", "status": "skipped", "detail": str(exc)})
+
+    # 2. Primary Writer draft
+    combined_dir = body.extra_direction
+    if subtext_card:
+        combined_dir = f"SUBTEXT PRIMER:\n{subtext_card}\n\n{combined_dir}".strip()
+    try:
+        draft_res = await draft_chapter(store, ch, extra_direction=combined_dir, token_budget=body.token_budget)
+    except AIProviderError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+    prose = draft_res["prose"]
+    total_cost += float(draft_res.get("cost_usd", 0.0))
+    trace.append(
+        {
+            "stage": "draft",
+            "status": "ok",
+            "model": draft_res.get("model", ""),
+            "context_tokens": draft_res.get("context_tokens", 0),
+            "cacheable_tokens": draft_res.get("cacheable_tokens", 0),
+            "cost_usd": draft_res.get("cost_usd", 0.0),
+        }
+    )
+
+    cur = store.load_chapter_prose(chapter_id)
+    if cur.strip():
+        SnapshotStore(store.root).create(chapter_id, cur, label="Before harness pipeline")
+    ch.word_count = store.save_chapter_prose(chapter_id, prose, ch)
+
+    # 3. Deterministic check + Auto-Repair loop
+    style = store.load_style_sheet()
+    repair_passes_run = 0
+    for p_idx in range(max(0, min(body.max_repair_passes, 3))):
+        reg_issues = run_regression_tests(store, only_chapter_id=chapter_id)
+        ai_res = detect_ai_tells(prose, style.banned_cliches, style.max_em_dashes_per_1000_words)
+        if not reg_issues and ai_res["score"] < 20:
+            trace.append({"stage": f"check_pass_{p_idx + 1}", "status": "pass", "ai_tell_score": ai_res["score"], "regression_issues": 0})
+            break
+        rep = await auto_repair_chapter(store, ch, prose)
+        if not rep.get("repaired"):
+            break
+        prose = rep["prose"]
+        repair_passes_run += 1
+        total_cost += float(rep.get("cost_usd", 0.0))
+        ch.word_count = store.save_chapter_prose(chapter_id, prose, ch)
+        trace.append({"stage": f"auto_repair_{p_idx + 1}", "status": "repaired", "issues_addressed": rep.get("issues_addressed", 0), "cost_usd": rep.get("cost_usd", 0.0)})
+
+    final_reg = run_regression_tests(store, only_chapter_id=chapter_id)
+    final_ai = detect_ai_tells(prose, style.banned_cliches, style.max_em_dashes_per_1000_words)
+    final_plugin = run_plugin_linters(prose)
+    ch.ai_tell_score = final_ai["score"]
+    ch.regression_issues = len(final_reg)
+    ch.regression_status = "fail" if any(i.severity == "error" for i in final_reg) else ("warn" if final_reg else "pass")
+    store.save_storyboard(sb)
+
+    # 4. Optional critic critique
+    critique = ""
+    if body.run_critic:
+        try:
+            cr = await run_critic_pass(store, ch, prose, persona=body.critic_persona)
+            critique = cr["critique"]
+            total_cost += float(cr.get("cost_usd", 0.0))
+            trace.append({"stage": "critic", "persona": body.critic_persona, "status": "ok", "cost_usd": cr.get("cost_usd", 0.0)})
+        except Exception as exc:
+            trace.append({"stage": "critic", "status": "skipped", "detail": str(exc)})
+
+    SnapshotStore(store.root).create(chapter_id, prose, label=f"Harness pipeline ({repair_passes_run} repairs)")
+    NovelGitRepo(store.root).commit(f"pipeline: Ch {ch.number} ({ch.word_count}w, {repair_passes_run} repairs)")
+    IndexStore(store.root).rebuild(store)
+
+    return {
+        "prose": prose,
+        "word_count": ch.word_count,
+        "subtext_card": subtext_card,
+        "critique": critique,
+        "repair_passes_run": repair_passes_run,
+        "ai_tells": final_ai,
+        "regression_issues": [i.model_dump(mode="json") for i in final_reg],
+        "regression_status": ch.regression_status,
+        "plugin_findings": final_plugin,
+        "total_cost_usd": round(total_cost, 6),
+        "trace": trace,
+    }
+
+
 # ---------------------------------------------------------------------------
 # Plugin Ecosystem
 # ---------------------------------------------------------------------------
