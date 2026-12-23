@@ -91,6 +91,8 @@ async def list_provider_models(provider: ProviderConfig) -> dict[str, Any]:
         headers: dict[str, str] = {}
         if provider.api_key:
             headers["authorization"] = f"Bearer {provider.api_key}"
+        if provider.id == "opencode_go" or "opencode.ai" in base:
+            headers["x-opencode-session"] = "tolstoy-default"
         async with httpx.AsyncClient(timeout=timeout) as client:
             resp = await client.get(f"{base}/models", headers=headers)
             if resp.status_code >= 400:
@@ -114,6 +116,7 @@ async def _call_provider(
     user_prompt: str,
     temperature: float = 0.7,
     max_tokens: int = 2048,
+    session_id: str | None = None,
 ) -> tuple[str, int, int]:
     """Returns (text, input_tokens, output_tokens)."""
     base = _normalize_base_url(provider.base_url, provider.kind)
@@ -199,6 +202,8 @@ async def _call_provider(
     headers = {"content-type": "application/json"}
     if provider.api_key:
         headers["authorization"] = f"Bearer {provider.api_key}"
+    if provider.id == "opencode_go" or "opencode.ai" in base:
+        headers["x-opencode-session"] = session_id or "tolstoy-default"
     payload = {
         "model": model,
         "temperature": temperature,
@@ -277,6 +282,7 @@ async def generate_with_role(
         user_prompt=user_prompt,
         temperature=routing.temperature,
         max_tokens=routing.max_tokens,
+        session_id=f"tolstoy-{novel_id}" if novel_id else "tolstoy-default",
     )
 
     rec = make_spend_record(
