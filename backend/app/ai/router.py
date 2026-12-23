@@ -14,18 +14,97 @@ class AIProviderError(RuntimeError):
     pass
 
 
-async def detect_ollama(base_url: str = "http://localhost:11434") -> dict[str, Any]:
-    url = base_url.rstrip("/") + "/api/tags"
+def _normalize_base_url(base_url: str, kind: str) -> str:
+    url = base_url.strip().rstrip("/")
+    for suffix in ("/chat/completions", "/v1/messages", "/api/chat", "/api/tags"):
+        if url.endswith(suffix):
+            url = url[: -len(suffix)].rstrip("/")
+    if kind == "openai" and url and not url.endswith("/v1"):
+        url = f"{url}/v1"
+    return url
+
+
+def _extract_http_error(resp: httpx.Response) -> str:
     try:
-        async with httpx.AsyncClient(timeout=3.0) as client:
+        data = resp.json()
+        if isinstance(data, dict):
+            err = data.get("error")
+            if isinstance(err, dict) and err.get("message"):
+                return f"HTTP {resp.status_code}: {err['message']}"
+            if isinstance(err, str) and err:
+                return f"HTTP {resp.status_code}: {err}"
+            if data.get("message"):
+                return f"HTTP {resp.status_code}: {data['message']}"
+    except Exception:
+        pass
+    snippet = resp.text.strip()[:240]
+    return f"HTTP {resp.status_code}: {snippet or resp.reason_phrase}"
+
+
+async def detect_ollama(base_url: str = "http://localhost:11434") -> dict[str, Any]:
+    norm = _normalize_base_url(base_url, "ollama")
+    url = f"{norm}/api/tags"
+    try:
+        async with httpx.AsyncClient(timeout=4.0) as client:
             resp = await client.get(url)
             if resp.status_code == 200:
                 data = resp.json()
                 models = [m.get("name", "") for m in data.get("models", []) if m.get("name")]
-                return {"available": True, "base_url": base_url, "models": models}
-            return {"available": False, "base_url": base_url, "models": [], "error": f"HTTP {resp.status_code}"}
+                return {"available": True, "base_url": norm, "models": models}
+            return {"available": False, "base_url": norm, "models": [], "error": _extract_http_error(resp)}
     except Exception as exc:
-        return {"available": False, "base_url": base_url, "models": [], "error": str(exc)}
+        return {"available": False, "base_url": norm, "models": [], "error": str(exc)}
+
+
+async def list_provider_models(provider: ProviderConfig) -> dict[str, Any]:
+    """Fetches available model IDs from any provider (Ollama, OpenAI-compatible, Gemini)."""
+    base = _normalize_base_url(provider.base_url, provider.kind)
+    timeout = httpx.Timeout(12.0, connect=6.0)
+    try:
+        if provider.kind == "ollama":
+            det = await detect_ollama(base)
+            return {"ok": det["available"], "models": det.get("models", []), "error": det.get("error")}
+        if provider.kind == "gemini":
+            if not provider.api_key:
+                return {"ok": False, "models": [], "error": f"API key missing for {provider.name}."}
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                resp = await client.get(f"{base}/models?key={provider.api_key}")
+                if resp.status_code >= 400:
+                    return {"ok": False, "models": [], "error": _extract_http_error(resp)}
+                data = resp.json()
+                models = [
+                    str(m.get("name", "")).replace("models/", "")
+                    for m in data.get("models", [])
+                    if "generateContent" in m.get("supportedGenerationMethods", [])
+                ]
+                return {"ok": True, "models": sorted(models)[:80]}
+        if provider.kind == "anthropic":
+            return {
+                "ok": True,
+                "models": [
+                    "claude-sonnet-4-20250514",
+                    "claude-3-7-sonnet-latest",
+                    "claude-3-5-haiku-latest",
+                ],
+            }
+        # OpenAI & OpenAI-compatible (OpenCode Go, OpenRouter, Fireworks, Together, LM Studio, custom)
+        headers: dict[str, str] = {}
+        if provider.api_key:
+            headers["authorization"] = f"Bearer {provider.api_key}"
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            resp = await client.get(f"{base}/models", headers=headers)
+            if resp.status_code >= 400:
+                return {"ok": False, "models": [], "error": _extract_http_error(resp)}
+            data = resp.json()
+            raw_list = data.get("data", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
+            models = sorted(
+                str(m.get("id", m.get("name", "")))
+                for m in raw_list
+                if isinstance(m, dict) and (m.get("id") or m.get("name"))
+            )
+            return {"ok": True, "models": models[:100]}
+    except Exception as exc:
+        return {"ok": False, "models": [], "error": str(exc)}
 
 
 async def _call_provider(
@@ -37,8 +116,8 @@ async def _call_provider(
     max_tokens: int = 2048,
 ) -> tuple[str, int, int]:
     """Returns (text, input_tokens, output_tokens)."""
-    base = provider.base_url.rstrip("/")
-    timeout = httpx.Timeout(90.0, connect=8.0)
+    base = _normalize_base_url(provider.base_url, provider.kind)
+    timeout = httpx.Timeout(120.0, connect=10.0)
 
     if provider.kind == "ollama":
         url = f"{base}/api/chat"
@@ -53,7 +132,8 @@ async def _call_provider(
         }
         async with httpx.AsyncClient(timeout=timeout) as client:
             resp = await client.post(url, json=payload)
-            resp.raise_for_status()
+            if resp.status_code >= 400:
+                raise AIProviderError(_extract_http_error(resp))
             data = resp.json()
             text = data.get("message", {}).get("content", "")
             in_tok = int(data.get("prompt_eval_count") or estimate_tokens(system_prompt + user_prompt))
@@ -62,7 +142,7 @@ async def _call_provider(
 
     if provider.kind == "anthropic":
         if not provider.api_key:
-            raise AIProviderError(f"API key missing for {provider.name}. Add it in Settings.")
+            raise AIProviderError(f"API key missing for {provider.name}. Paste it and click Save Settings.")
         url = f"{base}/v1/messages"
         headers = {
             "x-api-key": provider.api_key,
@@ -78,7 +158,8 @@ async def _call_provider(
         }
         async with httpx.AsyncClient(timeout=timeout) as client:
             resp = await client.post(url, headers=headers, json=payload)
-            resp.raise_for_status()
+            if resp.status_code >= 400:
+                raise AIProviderError(_extract_http_error(resp))
             data = resp.json()
             blocks = data.get("content", [])
             text = "".join(b.get("text", "") for b in blocks if b.get("type") == "text")
@@ -89,7 +170,7 @@ async def _call_provider(
 
     if provider.kind == "gemini":
         if not provider.api_key:
-            raise AIProviderError(f"API key missing for {provider.name}. Add it in Settings.")
+            raise AIProviderError(f"API key missing for {provider.name}. Paste it and click Save Settings.")
         url = f"{base}/models/{model}:generateContent?key={provider.api_key}"
         payload = {
             "systemInstruction": {"parts": [{"text": system_prompt}]},
@@ -98,7 +179,8 @@ async def _call_provider(
         }
         async with httpx.AsyncClient(timeout=timeout) as client:
             resp = await client.post(url, json=payload)
-            resp.raise_for_status()
+            if resp.status_code >= 400:
+                raise AIProviderError(_extract_http_error(resp))
             data = resp.json()
             candidates = data.get("candidates", [])
             text = ""
@@ -110,9 +192,9 @@ async def _call_provider(
             out_tok = int(usage.get("candidatesTokenCount") or estimate_tokens(text))
             return text, in_tok, out_tok
 
-    # OpenAI & OpenAI-compatible (OpenRouter, Fireworks, Together, LM Studio, custom)
-    if provider.kind == "openai" and not provider.api_key:
-        raise AIProviderError(f"API key missing for {provider.name}. Add it in Settings.")
+    # OpenAI & OpenAI-compatible (OpenCode Go, OpenRouter, Fireworks, Together, LM Studio, custom)
+    if provider.id not in ("custom",) and not provider.api_key:
+        raise AIProviderError(f"API key missing for {provider.name}. Paste your key and click Save Settings.")
     url = f"{base}/chat/completions"
     headers = {"content-type": "application/json"}
     if provider.api_key:
@@ -128,9 +210,11 @@ async def _call_provider(
     }
     async with httpx.AsyncClient(timeout=timeout) as client:
         resp = await client.post(url, headers=headers, json=payload)
-        resp.raise_for_status()
+        if resp.status_code >= 400:
+            raise AIProviderError(_extract_http_error(resp))
         data = resp.json()
-        text = data.get("choices", [{}])[0].get("message", {}).get("content", "")
+        msg = data.get("choices", [{}])[0].get("message", {})
+        text = msg.get("content") or msg.get("reasoning_content") or ""
         usage = data.get("usage", {})
         in_tok = int(usage.get("prompt_tokens") or estimate_tokens(system_prompt + user_prompt))
         out_tok = int(usage.get("completion_tokens") or estimate_tokens(text))
@@ -138,28 +222,32 @@ async def _call_provider(
 
 
 async def test_provider_connection(provider: ProviderConfig, model: str | None = None) -> dict[str, Any]:
-    target_model = model or provider.default_model
+    target_model = (model or provider.default_model).strip()
     try:
         if provider.kind == "ollama":
             det = await detect_ollama(provider.base_url)
             if not det["available"]:
-                return {"ok": False, "provider_id": provider.id, "error": det.get("error", "Ollama unreachable")}
+                return {"ok": False, "provider_id": provider.id, "error": det.get("error", "Ollama unreachable on localhost:11434")}
             models = det["models"]
+            note = f"Ollama online ({len(models)} model(s) installed)."
+            if target_model and models and target_model not in models:
+                note += f" Note: '{target_model}' not pulled yet — pick an installed model."
             return {
                 "ok": True,
                 "provider_id": provider.id,
                 "model": target_model,
                 "models": models,
-                "message": f"Ollama online ({len(models)} model(s) installed).",
+                "message": note,
             }
         text, in_tok, out_tok = await _call_provider(
-            provider, target_model, "Respond briefly.", "Say OK.", temperature=0.0, max_tokens=16
+            provider, target_model, "Respond briefly.", "Reply with OK.", temperature=0.0, max_tokens=64
         )
         return {
             "ok": True,
             "provider_id": provider.id,
             "model": target_model,
-            "reply": text.strip()[:80],
+            "reply": text.strip()[:80] or "OK",
+            "message": f"Connected to {provider.name} ({target_model}).",
             "tokens": in_tok + out_tok,
         }
     except Exception as exc:

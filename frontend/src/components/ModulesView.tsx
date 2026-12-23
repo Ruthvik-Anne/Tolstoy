@@ -179,6 +179,7 @@ function CharactersPanel({ items, onSave }: { items: Character[]; onSave: (x: Ch
   const [name, setName] = useState("");
   const [role, setRole] = useState("protagonist");
   const [editing, setEditing] = useState<Character | null>(null);
+  const [showKnowledge, setShowKnowledge] = useState(false);
   const [newFact, setNewFact] = useState("");
   const [newFactCh, setNewFactCh] = useState(1);
   const [newFactKw, setNewFactKw] = useState("");
@@ -206,6 +207,8 @@ function CharactersPanel({ items, onSave }: { items: Character[]; onSave: (x: Ch
       trigger_keywords: [name.trim().toLowerCase()],
       always_include: false,
     };
+    setEditing(ch);
+    setShowKnowledge(false);
     onSave([...items, ch]);
     setName("");
   };
@@ -217,10 +220,24 @@ function CharactersPanel({ items, onSave }: { items: Character[]; onSave: (x: Ch
   };
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       <div className="flex flex-wrap gap-2">
-        <input className="input max-w-xs" placeholder="Character name..." value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
-        <select className="input max-w-[160px]" value={role} onChange={(e) => setRole(e.target.value)}>
+        <label className="sr-only" htmlFor="new-char-name">Character name</label>
+        <input
+          id="new-char-name"
+          className="input max-w-xs"
+          placeholder="Character name..."
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && add()}
+        />
+        <label className="sr-only" htmlFor="new-char-role">Character role</label>
+        <select
+          id="new-char-role"
+          className="input max-w-[160px]"
+          value={role}
+          onChange={(e) => setRole(e.target.value)}
+        >
           <option value="protagonist">Protagonist</option>
           <option value="antagonist">Antagonist</option>
           <option value="deuteragonist">Deuteragonist</option>
@@ -232,92 +249,160 @@ function CharactersPanel({ items, onSave }: { items: Character[]; onSave: (x: Ch
       </div>
 
       {editing && (
-        <div className="card space-y-3 border-amber-700/60 text-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-semibold text-amber-300">Editing: {editing.name}</span>
+        <div className="card space-y-4 border-amber-700/50 text-xs">
+          <div className="flex items-center justify-between border-b border-stone-800 pb-3">
+            <span className="text-base font-semibold text-stone-100">{editing.name}</span>
             <button className="btn-ghost" onClick={() => setEditing(null)}>Close</button>
           </div>
-          <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
-            <input className="input" placeholder="Name" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
-            <select className="input" value={editing.status} onChange={(e) => setEditing({ ...editing, status: e.target.value as Character["status"] })}>
-              {["alive", "dead", "unconscious", "missing", "imprisoned"].map((s) => <option key={s} value={s}>{s}</option>)}
-            </select>
-            <input className="input" placeholder="Role" value={editing.role} onChange={(e) => setEditing({ ...editing, role: e.target.value })} />
-          </div>
-          <textarea className="input h-16" placeholder="Summary..." value={editing.summary} onChange={(e) => setEditing({ ...editing, summary: e.target.value })} />
-          <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-            <input className="input" placeholder="Want" value={editing.want} onChange={(e) => setEditing({ ...editing, want: e.target.value })} />
-            <input className="input" placeholder="Need" value={editing.need} onChange={(e) => setEditing({ ...editing, need: e.target.value })} />
-            <input className="input" placeholder="Ghost" value={editing.ghost} onChange={(e) => setEditing({ ...editing, ghost: e.target.value })} />
-            <input className="input" placeholder="Wound" value={editing.wound} onChange={(e) => setEditing({ ...editing, wound: e.target.value })} />
-            <input className="input" placeholder="Lie" value={editing.lie} onChange={(e) => setEditing({ ...editing, lie: e.target.value })} />
-            <input className="input" placeholder="Truth" value={editing.truth} onChange={(e) => setEditing({ ...editing, truth: e.target.value })} />
-          </div>
-          <div className="rounded border border-stone-800 bg-stone-950 p-2.5 space-y-2">
-            <div className="font-semibold text-stone-300">Knowledge Facts (leak-checked by chapter)</div>
-            <div className="flex flex-wrap gap-2">
-              <input className="input flex-1" placeholder="Fact..." value={newFact} onChange={(e) => setNewFact(e.target.value)} />
-              <input className="input w-32" placeholder="Keyword" value={newFactKw} onChange={(e) => setNewFactKw(e.target.value)} />
-              <input type="number" className="input w-20" value={newFactCh} onChange={(e) => setNewFactCh(Number(e.target.value))} title="Learned in chapter" />
-              <button
-                className="btn-secondary"
-                onClick={() => {
-                  if (!newFact.trim()) return;
-                  setEditing({
-                    ...editing,
-                    knowledge: [
-                      ...editing.knowledge,
-                      {
-                        id: rid("knw"),
-                        fact: newFact.trim(),
-                        keywords: newFactKw.trim() ? [newFactKw.trim()] : [],
-                        truth_status: "true",
-                        learned_in_chapter: newFactCh,
-                        source: "manual",
-                      },
-                    ],
-                  });
-                  setNewFact("");
-                  setNewFactKw("");
-                }}
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            <label className="block space-y-1">
+              <span className="text-[11px] font-medium text-stone-400">Name</span>
+              <input
+                className="input"
+                value={editing.name}
+                onChange={(e) => setEditing({ ...editing, name: e.target.value })}
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-[11px] font-medium text-stone-400">Role</span>
+              <input
+                className="input"
+                value={editing.role}
+                onChange={(e) => setEditing({ ...editing, role: e.target.value })}
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-[11px] font-medium text-stone-400">Status</span>
+              <select
+                className="input"
+                value={editing.status}
+                onChange={(e) => setEditing({ ...editing, status: e.target.value as Character["status"] })}
               >
-                Add Fact
-              </button>
-            </div>
-            {editing.knowledge.map((k) => (
-              <div key={k.id} className="flex items-center justify-between text-[11px] text-stone-300">
-                <span>[Ch {k.learned_in_chapter}] {k.fact} {k.keywords.length ? `(${k.keywords.join(", ")})` : ""}</span>
-                <button className="text-stone-500 hover:text-red-400" onClick={() => setEditing({ ...editing, knowledge: editing.knowledge.filter((x) => x.id !== k.id) })}>remove</button>
-              </div>
-            ))}
+                {["alive", "dead", "unconscious", "missing", "imprisoned"].map((s) => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
+            </label>
           </div>
-          <button className="btn-primary" onClick={saveEdit}><Save className="h-3.5 w-3.5" /> Save Character</button>
+
+          <label className="block space-y-1.5">
+            <span className="text-[11px] font-medium text-stone-400">Character Portrait</span>
+            <textarea
+              rows={8}
+              className="input font-serif text-[15px] leading-7"
+              placeholder="Write freely about who they are — how they talk, what haunts them, what they look like, how they move through a room, and what they never say aloud..."
+              value={editing.summary}
+              onChange={(e) => setEditing({ ...editing, summary: e.target.value })}
+            />
+          </label>
+
+          {/* Optional tucked-away continuity knowledge tracker */}
+          <div className="border-t border-stone-800 pt-3">
+            <button
+              type="button"
+              className="text-[11px] font-medium text-stone-400 hover:text-stone-100"
+              onClick={() => setShowKnowledge((v) => !v)}
+            >
+              {showKnowledge ? "▾" : "▸"} Continuity knowledge ({editing.knowledge.length} fact{editing.knowledge.length === 1 ? "" : "s"})
+            </button>
+            {showKnowledge && (
+              <div className="mt-2.5 space-y-2 rounded-lg border border-stone-800 bg-stone-950 p-3">
+                <p className="text-[11px] text-stone-500">
+                  Optional secrets Tolstoy checks so the character never references them before learning them.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <input className="input flex-1" placeholder="What they learn..." value={newFact} onChange={(e) => setNewFact(e.target.value)} />
+                  <input className="input w-32" placeholder="Trigger word" value={newFactKw} onChange={(e) => setNewFactKw(e.target.value)} />
+                  <input type="number" className="input w-20" value={newFactCh} onChange={(e) => setNewFactCh(Number(e.target.value))} title="Chapter learned" />
+                  <button
+                    className="btn-secondary"
+                    onClick={() => {
+                      if (!newFact.trim()) return;
+                      setEditing({
+                        ...editing,
+                        knowledge: [
+                          ...editing.knowledge,
+                          {
+                            id: rid("knw"),
+                            fact: newFact.trim(),
+                            keywords: newFactKw.trim() ? [newFactKw.trim()] : [],
+                            truth_status: "true",
+                            learned_in_chapter: newFactCh,
+                            source: "manual",
+                          },
+                        ],
+                      });
+                      setNewFact("");
+                      setNewFactKw("");
+                    }}
+                  >
+                    Add Fact
+                  </button>
+                </div>
+                {editing.knowledge.map((k) => (
+                  <div key={k.id} className="flex items-center justify-between text-[11px] text-stone-300">
+                    <span>[Ch {k.learned_in_chapter}] {k.fact} {k.keywords.length ? `(${k.keywords.join(", ")})` : ""}</span>
+                    <button
+                      className="text-stone-500 hover:text-red-400"
+                      onClick={() => setEditing({ ...editing, knowledge: editing.knowledge.filter((x) => x.id !== k.id) })}
+                    >
+                      remove
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <button className="btn-ghost" onClick={() => setEditing(null)}>Cancel</button>
+            <button className="btn-primary" onClick={saveEdit}>
+              <Save className="h-3.5 w-3.5" /> Save Character
+            </button>
+          </div>
         </div>
       )}
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        {items.map((c) => (
-          <div key={c.id} className="card space-y-1.5 text-xs">
-            <div className="flex items-center justify-between">
-              <div>
-                <span className="text-sm font-semibold text-stone-100">{c.name}</span>
-                <span className="ml-2 badge bg-stone-800 text-amber-300">{c.role}</span>
-                <span className="ml-1 badge bg-stone-800 text-stone-400">{c.status}</span>
+        {items.map((c) => {
+          const portraitParts = [
+            c.summary,
+            c.voice_quirks.length ? `Voice: ${c.voice_quirks.join(", ")}.` : "",
+            c.subtext_rules.length ? c.subtext_rules.join(" ") : "",
+          ].filter(Boolean);
+
+          return (
+            <div key={c.id} className="card space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="truncate text-base font-semibold text-stone-100">{c.name}</span>
+                  <span className="badge bg-stone-800 text-amber-400">{c.role}</span>
+                  {c.status !== "alive" && (
+                    <span className="badge bg-stone-800 text-stone-400">{c.status}</span>
+                  )}
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  <button className="btn-secondary text-[11px]" onClick={() => { setEditing(c); setShowKnowledge(false); }}>
+                    Edit
+                  </button>
+                  <button
+                    aria-label={`Delete character ${c.name}`}
+                    className="btn-ghost p-2 text-stone-500 hover:text-red-400"
+                    onClick={() => onSave(items.filter((x) => x.id !== c.id))}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
-              <div className="flex gap-1">
-                <button className="btn-secondary text-[11px]" onClick={() => setEditing(c)}>Edit</button>
-                <button aria-label={`Delete character ${c.name}`} className="btn-ghost p-2 text-stone-500 hover:text-red-400" onClick={() => onSave(items.filter((x) => x.id !== c.id))}>
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
+              <p className="font-serif text-[14px] leading-relaxed text-stone-300">
+                {portraitParts.length > 0
+                  ? portraitParts.join(" ")
+                  : "No portrait yet — click Edit to write who this character is."}
+              </p>
             </div>
-            {c.summary && <p className="text-stone-300">{c.summary}</p>}
-            {(c.want || c.need) && (
-              <p className="text-stone-400"><strong>Want:</strong> {c.want || "—"} · <strong>Need:</strong> {c.need || "—"}</p>
-            )}
-            <p className="text-stone-500">Knowledge facts: {c.knowledge.length} · Voice quirks: {c.voice_quirks.join(", ") || "—"}</p>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

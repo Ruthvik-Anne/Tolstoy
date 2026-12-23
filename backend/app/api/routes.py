@@ -23,7 +23,7 @@ from app.ai.agents.prompts import (
     run_subtext_primer,
 )
 from app.ai.cost import estimate_run_cost, summarize_spend
-from app.ai.router import AIProviderError, detect_ollama, test_provider_connection
+from app.ai.router import AIProviderError, detect_ollama, list_provider_models, test_provider_connection
 from app.config import get_default_novels_dir, load_settings, mask_settings, save_settings
 from app.engines.ai_tell_linter import detect_ai_tells
 from app.engines.context_compiler import compile_context
@@ -204,6 +204,20 @@ async def provider_test(body: TestProviderBody) -> dict[str, Any]:
     if body.base_url:
         probe.base_url = body.base_url
     return await test_provider_connection(probe, model=body.model)
+
+
+@router.post("/providers/models")
+async def provider_models(body: TestProviderBody) -> dict[str, Any]:
+    cfg = load_settings()
+    prov = cfg.providers.get(body.provider_id)
+    if not prov:
+        raise HTTPException(status_code=404, detail="Unknown provider")
+    probe = ProviderConfig(**prov.model_dump())
+    if body.api_key:
+        probe.api_key = body.api_key
+    if body.base_url:
+        probe.base_url = body.base_url
+    return await list_provider_models(probe)
 
 
 # ---------------------------------------------------------------------------
@@ -1400,6 +1414,97 @@ async def ai_full_pipeline(novel_id: str, chapter_id: str, body: PipelineBody) -
         "plugin_findings": final_plugin,
         "total_cost_usd": round(total_cost, 6),
         "trace": trace,
+    }
+
+
+class ChapterChatBody(BaseModel):
+    message: str
+    history: list[dict[str, str]] = []
+    prose: str = ""
+    token_budget: int = 6000
+
+
+@router.post("/novels/{novel_id}/ai/chat/{chapter_id}")
+async def ai_chapter_chat(novel_id: str, chapter_id: str, body: ChapterChatBody) -> dict[str, Any]:
+    """Conversational Director Chat that collaborates and writes/revises the live chapter prose."""
+    from app.ai.router import generate_with_role
+
+    store = _resolve_novel_store(novel_id)
+    sb, ch = _get_chapter(store, chapter_id)
+    pkt = compile_context(store, ch, token_budget=body.token_budget)
+    current_prose = body.prose if body.prose else store.load_chapter_prose(chapter_id)
+
+    sys_prompt = (
+        "You are Tolstoy's AI Co-Author collaborating live with the Director on the current chapter.\n"
+        "The Director chats with you on the left; the live manuscript is on the right.\n"
+        "Whenever the Director asks to write, continue, draft, rewrite, polish, or edit prose, "
+        "return strict JSON: {\"reply\": \"brief note to Director\", \"draft\": \"full updated chapter prose\"}.\n"
+        "If they are ONLY brainstorming or asking a question (no prose edit requested), "
+        "return strict JSON: {\"reply\": \"helpful answer\", \"draft\": null}.\n"
+        "Avoid AI clichés ('It wasn't X, it was Y', delve, tapestry, testament, beacon).\n\n"
+        f"{pkt.cacheable_prefix}"
+    )
+    hist_text = "\n".join(
+        f"{h.get('role', 'user').upper()}: {h.get('text', '')}" for h in body.history[-6:]
+    )
+    user_prompt = (
+        f"{pkt.dynamic_context}\n\n"
+        f"CHAPTER {ch.number}: {ch.title}\nBrief: {ch.brief}\n\n"
+        f"CURRENT MANUSCRIPT:\n{current_prose or '[Empty page — ready for first draft]'}\n\n"
+        + (f"RECENT CHAT:\n{hist_text}\n\n" if hist_text else "")
+        + f"DIRECTOR: {body.message}"
+    )
+    try:
+        res = await generate_with_role(
+            "writer",
+            sys_prompt,
+            user_prompt,
+            novel_id=novel_id,
+            chapter_id=chapter_id,
+            cached_tokens=pkt.cacheable_tokens,
+        )
+    except AIProviderError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+    raw = res["text"].strip()
+    reply = raw
+    new_draft: str | None = None
+    try:
+        cleaned = raw
+        m = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", cleaned, re.DOTALL)
+        if m:
+            cleaned = m.group(1)
+        else:
+            s, e = cleaned.find("{"), cleaned.rfind("}")
+            if s != -1 and e > s:
+                cleaned = cleaned[s : e + 1]
+        parsed = json.loads(cleaned)
+        if isinstance(parsed, dict) and "reply" in parsed:
+            reply = str(parsed.get("reply", "")).strip() or "Updated the manuscript."
+            d = parsed.get("draft")
+            if isinstance(d, str) and d.strip():
+                new_draft = d.strip()
+    except Exception:
+        # If the model returned raw prose directly, treat as draft when long enough
+        if len(raw.split()) > 60:
+            new_draft = raw
+            reply = "I drafted that directly into the manuscript on the right."
+
+    if new_draft is not None:
+        if current_prose.strip():
+            SnapshotStore(store.root).create(chapter_id, current_prose, label="Before AI chat edit")
+        ch.word_count = store.save_chapter_prose(chapter_id, new_draft, ch)
+        store.save_storyboard(sb)
+        NovelGitRepo(store.root).commit(f"chat: AI draft Ch {ch.number} ({ch.word_count}w)")
+
+    return {
+        "reply": reply,
+        "draft": new_draft,
+        "word_count": ch.word_count,
+        "model": res["model"],
+        "cost_usd": res["cost_usd"],
     }
 
 
