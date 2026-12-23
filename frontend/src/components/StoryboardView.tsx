@@ -1,16 +1,19 @@
 import { useState } from "react";
-import { Plus, AlertTriangle, CheckCircle2, Clock, Sparkles, ArrowRight } from "lucide-react";
+import { Plus, AlertTriangle, CheckCircle2, Clock, Sparkles, ArrowRight, BookOpen, PenTool, BarChart3, Library } from "lucide-react";
 import { api } from "../lib/api";
 import { CHAPTER_STATUSES, ChapterCard, ChapterStatus, Storyboard } from "../lib/types";
 
 interface Props {
   novelId: string;
+  novelTitle: string;
   storyboard: Storyboard;
   onUpdate: (sb: Storyboard) => void;
   onOpenChapter: (chapterId: string) => void;
+  onNavigate?: (view: "bible" | "audit") => void;
 }
 
-export function StoryboardView({ novelId, storyboard, onUpdate, onOpenChapter }: Props) {
+export function StoryboardView({ novelId, novelTitle, storyboard, onUpdate, onOpenChapter, onNavigate }: Props) {
+  const [showAdd, setShowAdd] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [newBrief, setNewBrief] = useState("");
   const [adding, setAdding] = useState(false);
@@ -52,6 +55,7 @@ export function StoryboardView({ novelId, storyboard, onUpdate, onOpenChapter }:
       await saveBoard({ ...storyboard, chapters: [...storyboard.chapters, ch] });
       setNewTitle("");
       setNewBrief("");
+      setShowAdd(false);
     } finally {
       setAdding(false);
     }
@@ -63,45 +67,132 @@ export function StoryboardView({ novelId, storyboard, onUpdate, onOpenChapter }:
   };
 
   const sortedChapters = [...storyboard.chapters].sort((a, b) => a.number - b.number);
+  const totalWords = sortedChapters.reduce((acc, c) => acc + c.word_count, 0);
+  const draftedCount = sortedChapters.filter((c) => c.word_count > 0).length;
+  const approvedCount = sortedChapters.filter((c) =>
+    ["approved", "backlog", "published"].includes(c.status)
+  ).length;
+  const nextToWrite = sortedChapters.find((c) => c.word_count === 0) || sortedChapters[0];
+
+  const activeColumns = CHAPTER_STATUSES.filter((col) => {
+    // Keep the board calm: always show core 4 stages + any non-empty stage
+    if (["brief", "drafting", "in_review", "approved"].includes(col.key)) return true;
+    return sortedChapters.some((c) => c.status === col.key);
+  });
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      {/* Calm Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-semibold text-stone-100">Storyboard</h2>
+          <h1 className="text-2xl font-bold tracking-tight text-stone-100">{novelTitle}</h1>
           <p className="text-xs text-stone-400">
-            Track every chapter from Brief through Published with live regression and AI-tell badges.
+            {sortedChapters.length} chapter(s) · {totalWords.toLocaleString()} words · {approvedCount} approved
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <button className="btn-secondary" onClick={() => setShowAdd(!showAdd)}>
+            <Plus className="h-3.5 w-3.5" /> New Chapter
+          </button>
+          {nextToWrite && (
+            <button className="btn-primary" onClick={() => onOpenChapter(nextToWrite.id)}>
+              <PenTool className="h-3.5 w-3.5" />
+              {nextToWrite.word_count === 0 ? `Write Ch ${nextToWrite.number}` : `Continue Ch ${nextToWrite.number}`}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Guided 4-Step Director Flow Strip */}
+      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+        <button
+          onClick={() => onNavigate?.("bible")}
+          className="card flex items-start gap-3 text-left transition-colors hover:border-amber-500/60"
+        >
+          <div className="rounded-md bg-amber-600/20 p-2 text-amber-400">
+            <Library className="h-4 w-4" />
+          </div>
+          <div>
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-stone-500">Step 1</div>
+            <div className="text-sm font-semibold text-stone-100">Story Bible</div>
+            <div className="text-[11px] text-stone-400">Characters, world &amp; rules</div>
+          </div>
+        </button>
+
+        <div className="card flex items-start gap-3 border-amber-500/40 text-left">
+          <div className="rounded-md bg-amber-600/20 p-2 text-amber-400">
+            <BookOpen className="h-4 w-4" />
+          </div>
+          <div>
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-amber-400">Step 2 · Here</div>
+            <div className="text-sm font-semibold text-stone-100">Plan Chapters</div>
+            <div className="text-[11px] text-stone-400">{sortedChapters.length} chapter(s) planned</div>
+          </div>
+        </div>
+
+        <button
+          onClick={() => nextToWrite && onOpenChapter(nextToWrite.id)}
+          className="card flex items-start gap-3 text-left transition-colors hover:border-amber-500/60"
+        >
+          <div className="rounded-md bg-amber-600/20 p-2 text-amber-400">
+            <PenTool className="h-4 w-4" />
+          </div>
+          <div>
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-stone-500">Step 3</div>
+            <div className="text-sm font-semibold text-stone-100">Write &amp; Review</div>
+            <div className="text-[11px] text-stone-400">{draftedCount}/{sortedChapters.length} drafted</div>
+          </div>
+        </button>
+
+        <button
+          onClick={() => onNavigate?.("audit")}
+          className="card flex items-start gap-3 text-left transition-colors hover:border-amber-500/60"
+        >
+          <div className="rounded-md bg-amber-600/20 p-2 text-amber-400">
+            <BarChart3 className="h-4 w-4" />
+          </div>
+          <div>
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-stone-500">Step 4</div>
+            <div className="text-sm font-semibold text-stone-100">Check &amp; Export</div>
+            <div className="text-[11px] text-stone-400">Audit, EPUB, MD &amp; DPO</div>
+          </div>
+        </button>
+      </div>
+
+      {/* Collapsible New Chapter Form */}
+      {showAdd && (
+        <div className="card flex flex-wrap items-center gap-2 border-amber-500/50">
           <input
-            className="input w-48"
+            className="input flex-1 min-w-[200px]"
             placeholder="Chapter title..."
             value={newTitle}
             onChange={(e) => setNewTitle(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && addChapter()}
           />
           <input
-            className="input w-64"
-            placeholder="Short brief (optional)..."
+            className="input flex-[2] min-w-[240px]"
+            placeholder="Short brief (what happens & how it ends)..."
             value={newBrief}
             onChange={(e) => setNewBrief(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && addChapter()}
           />
           <button className="btn-primary" onClick={addChapter} disabled={adding}>
-            <Plus className="h-3.5 w-3.5" /> Add Chapter
+            Create Chapter
+          </button>
+          <button className="btn-ghost" onClick={() => setShowAdd(false)}>
+            Cancel
           </button>
         </div>
-      </div>
+      )}
 
-      {/* Tension Curve Strip */}
+      {/* Compact Tension Curve */}
       {sortedChapters.length > 0 && (
-        <div className="card">
-          <div className="mb-2 flex items-center justify-between text-xs text-stone-400">
-            <span>Tension Curve (1–10)</span>
-            <span>{sortedChapters.reduce((acc, c) => acc + c.word_count, 0).toLocaleString()} total words</span>
+        <div className="card py-3">
+          <div className="mb-2 flex items-center justify-between text-[11px] text-stone-400">
+            <span className="font-medium">Arc Tension Curve (click any bar to write)</span>
+            <span>{totalWords.toLocaleString()} words total</span>
           </div>
-          <div className="flex h-16 items-end gap-1.5">
+          <div className="flex h-12 items-end gap-2">
             {sortedChapters.map((ch) => (
               <button
                 key={ch.id}
@@ -111,23 +202,23 @@ export function StoryboardView({ novelId, storyboard, onUpdate, onOpenChapter }:
               >
                 <div
                   className="w-full rounded-t bg-amber-500/70 transition-colors group-hover:bg-amber-400"
-                  style={{ height: `${Math.max(12, ch.tension * 5)}px` }}
+                  style={{ height: `${Math.max(8, ch.tension * 3.5)}px` }}
                 />
-                <span className="text-[10px] text-stone-500 group-hover:text-stone-200">{ch.number}</span>
+                <span className="text-[10px] text-stone-500 group-hover:text-stone-100">Ch {ch.number}</span>
               </button>
             ))}
           </div>
         </div>
       )}
 
-      {/* Kanban Status Columns */}
-      <div className="grid grid-cols-1 gap-3 overflow-x-auto pb-4 md:grid-cols-2 lg:grid-cols-4">
-        {CHAPTER_STATUSES.map((col) => {
+      {/* Clean Kanban Status Board */}
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
+        {activeColumns.map((col) => {
           const items = sortedChapters.filter((c) => c.status === col.key);
           return (
-            <div key={col.key} className="min-h-[220px] rounded-lg border border-stone-800/80 bg-stone-900/40 p-3">
+            <div key={col.key} className="min-h-[240px] rounded-lg border border-stone-800/80 bg-stone-900/60 p-3">
               <div className="mb-3 flex items-center justify-between">
-                <span className="text-xs font-semibold uppercase tracking-wider text-stone-400">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-stone-400">
                   {col.label}
                 </span>
                 <span className="badge bg-stone-800 text-stone-300">{items.length}</span>
@@ -136,17 +227,17 @@ export function StoryboardView({ novelId, storyboard, onUpdate, onOpenChapter }:
                 {items.map((ch) => (
                   <div
                     key={ch.id}
-                    className="rounded-md border border-stone-800 bg-stone-950/90 p-3 transition-colors hover:border-amber-600/60"
+                    className="rounded-md border border-stone-800 bg-stone-950 p-3 shadow-sm transition-colors hover:border-amber-500/60"
                   >
                     <button
                       onClick={() => onOpenChapter(ch.id)}
                       className="flex w-full items-start justify-between text-left"
                     >
                       <div>
-                        <div className="text-[11px] font-medium text-amber-400">Ch {ch.number}</div>
-                        <div className="text-sm font-medium text-stone-100">{ch.title}</div>
+                        <div className="text-[11px] font-semibold text-amber-400">Chapter {ch.number}</div>
+                        <div className="text-sm font-semibold text-stone-100">{ch.title}</div>
                       </div>
-                      <ArrowRight className="mt-1 h-3.5 w-3.5 shrink-0 text-stone-600" />
+                      <ArrowRight className="mt-1 h-3.5 w-3.5 shrink-0 text-stone-500" />
                     </button>
                     {ch.brief && (
                       <p className="mt-1.5 line-clamp-2 text-[11px] text-stone-400">{ch.brief}</p>
@@ -197,7 +288,7 @@ export function StoryboardView({ novelId, storyboard, onUpdate, onOpenChapter }:
                   </div>
                 ))}
                 {items.length === 0 && (
-                  <div className="py-6 text-center text-[11px] text-stone-600">No chapters</div>
+                  <div className="py-8 text-center text-[11px] text-stone-500">Drop or move chapters here</div>
                 )}
               </div>
             </div>

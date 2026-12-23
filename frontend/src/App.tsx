@@ -3,20 +3,12 @@ import {
   BookOpen,
   LayoutGrid,
   PenTool,
-  Users,
-  TrendingUp,
-  Zap,
-  Globe,
-  GitFork,
-  Clock,
-  ShieldCheck,
-  Type,
-  Calendar,
-  StickyNote,
+  Library,
   BarChart3,
   GitBranch,
   Settings,
   Plus,
+  FolderOpen,
   Search,
   Sparkles,
   Puzzle,
@@ -27,7 +19,7 @@ import { api } from "./lib/api";
 import { NovelSummary, Storyboard } from "./lib/types";
 import { StoryboardView } from "./components/StoryboardView";
 import { ReviewStudio } from "./components/ReviewStudio";
-import { ModulesView, ModuleKind } from "./components/ModulesView";
+import { StoryBibleView } from "./components/StoryBibleView";
 import { AuditView } from "./components/AuditView";
 import { GitView } from "./components/GitView";
 import { SettingsView } from "./components/SettingsView";
@@ -36,7 +28,7 @@ import { PluginsView } from "./components/PluginsView";
 type ViewKey =
   | "storyboard"
   | "review"
-  | ModuleKind
+  | "bible"
   | "audit"
   | "git"
   | "plugins"
@@ -49,8 +41,8 @@ export default function App() {
   const [activeChapterId, setActiveChapterId] = useState<string | null>(null);
   const [view, setView] = useState<ViewKey>("storyboard");
   const [showNewModal, setShowNewModal] = useState(false);
-  const [openFolderPath, setOpenFolderPath] = useState("");
   const [showOpenModal, setShowOpenModal] = useState(false);
+  const [openFolderPath, setOpenFolderPath] = useState("");
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     try {
       return localStorage.getItem("tolstoy_theme") === "dark";
@@ -144,7 +136,7 @@ export default function App() {
             answers: wizardAnswers.trim(),
           });
         } catch {
-          // Non-fatal if user has no AI provider running yet
+          // Non-fatal if no AI provider configured yet
         }
       }
       await loadNovels();
@@ -179,63 +171,25 @@ export default function App() {
 
   const activeNovel = novels.find((n) => n.id === activeNovelId) || null;
 
-  const navGroups: { label: string; items: { key: ViewKey; label: string; icon: React.ComponentType<{ className?: string }> }[] }[] = [
-    {
-      label: "Director Desk",
-      items: [
-        { key: "storyboard", label: "Storyboard", icon: LayoutGrid },
-        { key: "review", label: "Review Studio", icon: PenTool },
-      ],
-    },
-    {
-      label: "Story Systems",
-      items: [
-        { key: "characters", label: "Characters", icon: Users },
-        { key: "progress", label: "Progress", icon: TrendingUp },
-        { key: "systems", label: "Power Systems", icon: Zap },
-        { key: "world", label: "World", icon: Globe },
-        { key: "plot", label: "Plot", icon: GitFork },
-        { key: "timeline", label: "Timeline", icon: Clock },
-        { key: "tests", label: "Regression Tests", icon: ShieldCheck },
-        { key: "style", label: "Style Sheet", icon: Type },
-        { key: "release", label: "Release Ops", icon: Calendar },
-        { key: "notes", label: "Notes", icon: StickyNote },
-      ],
-    },
-    {
-      label: "Ops & Control",
-      items: [
-        { key: "audit", label: "Audit & Export", icon: BarChart3 },
-        { key: "git", label: "Git & What-If", icon: GitBranch },
-        { key: "plugins", label: "Plugins", icon: Puzzle },
-        { key: "settings", label: "AI & Settings", icon: Settings },
-      ],
-    },
-  ];
-
-  const moduleKeys: ModuleKind[] = [
-    "characters",
-    "progress",
-    "systems",
-    "world",
-    "plot",
-    "timeline",
-    "tests",
-    "style",
-    "release",
-    "notes",
+  const flowItems: { key: ViewKey; label: string; sub: string; icon: React.ComponentType<{ className?: string }> }[] = [
+    { key: "bible", label: "Story Bible", sub: "Cast, world & rules", icon: Library },
+    { key: "storyboard", label: "Plan Chapters", sub: "Board & arc pacing", icon: LayoutGrid },
+    { key: "review", label: "Write & Review", sub: "Draft, check & polish", icon: PenTool },
+    { key: "audit", label: "Check & Export", sub: "Audit, EPUB & DPO", icon: BarChart3 },
+    { key: "git", label: "History", sub: "Checkpoints & branches", icon: GitBranch },
   ];
 
   return (
     <div className="flex h-screen overflow-hidden bg-stone-950 text-stone-100">
-      {/* Sidebar */}
-      <aside className="flex w-60 shrink-0 flex-col border-r border-stone-800/80 bg-stone-950">
-        <div className="flex items-center justify-between border-b border-stone-800/80 px-4 py-3.5">
+      {/* Calm, Flow-First Sidebar */}
+      <aside className="flex w-60 shrink-0 flex-col border-r border-stone-800 bg-stone-900/80">
+        {/* Brand + Theme Toggle */}
+        <div className="flex items-center justify-between border-b border-stone-800 px-4 py-3.5">
           <div className="flex items-center gap-2">
             <BookOpen className="h-5 w-5 text-amber-500" />
             <div>
               <div className="text-sm font-bold tracking-tight text-stone-100">Tolstoy</div>
-              <div className="text-[10px] text-stone-500">Director&apos;s Web Novel Studio</div>
+              <div className="text-[10px] text-stone-500">Web Novel Studio</div>
             </div>
           </div>
           <button
@@ -247,10 +201,10 @@ export default function App() {
           </button>
         </div>
 
-        {/* Novel Switcher */}
-        <div className="space-y-2 border-b border-stone-800/80 p-3">
+        {/* Compact Novel Picker + Actions */}
+        <div className="space-y-2 border-b border-stone-800 p-3">
           <select
-            className="input text-xs"
+            className="input text-xs font-medium"
             value={activeNovelId || ""}
             onChange={(e) => setActiveNovelId(e.target.value || null)}
           >
@@ -261,18 +215,14 @@ export default function App() {
               </option>
             ))}
           </select>
-          <button
-            className="btn-primary w-full justify-center"
-            onClick={() => setShowNewModal(true)}
-          >
-            <Plus className="h-3.5 w-3.5" /> New Novel / Setup
-          </button>
-          <button
-            className="btn-secondary w-full justify-center text-[11px]"
-            onClick={() => setShowOpenModal(true)}
-          >
-            Open Existing Folder
-          </button>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button className="btn-primary justify-center py-1.5 text-[11px]" onClick={() => setShowNewModal(true)}>
+              <Plus className="h-3.5 w-3.5" /> New
+            </button>
+            <button className="btn-secondary justify-center py-1.5 text-[11px]" onClick={() => setShowOpenModal(true)}>
+              <FolderOpen className="h-3.5 w-3.5" /> Open
+            </button>
+          </div>
           {activeNovel && (
             <div className="relative">
               <input
@@ -287,13 +237,13 @@ export default function App() {
                 <div className="absolute left-0 right-0 top-9 z-30 max-h-60 overflow-y-auto rounded-md border border-stone-700 bg-stone-900 p-2 shadow-xl">
                   <div className="mb-1 flex justify-between text-[10px] text-stone-400">
                     <span>{searchResults.length} match(es)</span>
-                    <button onClick={() => setSearchResults([])} className="hover:text-stone-200">
+                    <button onClick={() => setSearchResults([])} className="hover:text-stone-100">
                       Close
                     </button>
                   </div>
                   {searchResults.map((r, i) => (
                     <div key={i} className="border-t border-stone-800 py-1.5 text-[11px]">
-                      <div className="font-medium text-amber-300">
+                      <div className="font-medium text-amber-400">
                         [{r.doc_type}] {r.title}
                       </div>
                       <div className="line-clamp-2 text-stone-400">{r.snippet}</div>
@@ -305,36 +255,57 @@ export default function App() {
           )}
         </div>
 
-        {/* Navigation */}
-        <nav className="flex-1 space-y-4 overflow-y-auto p-3">
-          {navGroups.map((grp) => (
-            <div key={grp.label}>
-              <div className="mb-1 px-2 text-[10px] font-semibold uppercase tracking-wider text-stone-500">
-                {grp.label}
-              </div>
-              <div className="space-y-0.5">
-                {grp.items.map((item) => {
-                  const Icon = item.icon;
-                  const active = view === item.key;
-                  return (
-                    <button
-                      key={item.key}
-                      onClick={() => setView(item.key)}
-                      className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                        active
-                          ? "bg-amber-600/20 text-amber-400"
-                          : "text-stone-400 hover:bg-stone-900 hover:text-stone-100"
-                      }`}
-                    >
-                      <Icon className="h-3.5 w-3.5" />
-                      {item.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
+        {/* Clear 5-Item Writing Flow */}
+        <nav className="flex-1 space-y-1 overflow-y-auto p-3">
+          <div className="mb-2 px-2 text-[10px] font-semibold uppercase tracking-wider text-stone-500">
+            Workspace Flow
+          </div>
+          {flowItems.map((item) => {
+            const Icon = item.icon;
+            const active = view === item.key;
+            return (
+              <button
+                key={item.key}
+                onClick={() => setView(item.key)}
+                className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors ${
+                  active
+                    ? "bg-amber-600/20 text-amber-400"
+                    : "text-stone-300 hover:bg-stone-800/70 hover:text-stone-100"
+                }`}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <div className="min-w-0">
+                  <div className="truncate text-xs font-semibold">{item.label}</div>
+                  <div className="truncate text-[10px] text-stone-500">{item.sub}</div>
+                </div>
+              </button>
+            );
+          })}
         </nav>
+
+        {/* Footer System Links */}
+        <div className="space-y-1 border-t border-stone-800 p-3">
+          <button
+            onClick={() => setView("plugins")}
+            className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
+              view === "plugins"
+                ? "bg-amber-600/20 text-amber-400"
+                : "text-stone-400 hover:bg-stone-800/70 hover:text-stone-100"
+            }`}
+          >
+            <Puzzle className="h-3.5 w-3.5" /> Plugins
+          </button>
+          <button
+            onClick={() => setView("settings")}
+            className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
+              view === "settings"
+                ? "bg-amber-600/20 text-amber-400"
+                : "text-stone-400 hover:bg-stone-800/70 hover:text-stone-100"
+            }`}
+          >
+            <Settings className="h-3.5 w-3.5" /> AI &amp; Settings
+          </button>
+        </div>
       </aside>
 
       {/* Main Content */}
@@ -344,12 +315,11 @@ export default function App() {
         ) : view === "plugins" ? (
           <PluginsView />
         ) : !activeNovel ? (
-          <div className="mx-auto mt-20 max-w-lg rounded-xl border border-stone-800 bg-stone-900/60 p-8 text-center">
+          <div className="mx-auto mt-20 max-w-lg rounded-xl border border-stone-800 bg-stone-900 p-8 text-center shadow-sm">
             <BookOpen className="mx-auto h-10 w-10 text-amber-500" />
             <h1 className="mt-4 text-2xl font-bold text-stone-100">Welcome to Tolstoy</h1>
             <p className="mt-2 text-sm text-stone-400">
-              Open-source, local-first, provider-agnostic studio for serialized web novels.
-              Create your first novel or configure your AI provider (Ollama free local or cloud API).
+              Start a new serialized novel, or open an existing folder. AI handles the heavy lifting while you stay the Director.
             </p>
             <div className="mt-6 flex justify-center gap-3">
               <button className="btn-primary" onClick={() => setShowNewModal(true)}>
@@ -363,12 +333,14 @@ export default function App() {
         ) : view === "storyboard" ? (
           <StoryboardView
             novelId={activeNovel.id}
+            novelTitle={activeNovel.metadata.title}
             storyboard={storyboard}
             onUpdate={setStoryboard}
             onOpenChapter={(chId) => {
               setActiveChapterId(chId);
               setView("review");
             }}
+            onNavigate={(target) => setView(target)}
           />
         ) : view === "review" ? (
           activeChapterId ? (
@@ -379,21 +351,21 @@ export default function App() {
             />
           ) : (
             <div className="card text-sm text-stone-400">
-              No chapters yet. Add a chapter in the Storyboard first.
+              No chapters yet. Create your first chapter in Plan Chapters.
             </div>
           )
+        ) : view === "bible" ? (
+          <StoryBibleView novelId={activeNovel.id} />
         ) : view === "audit" ? (
           <AuditView novelId={activeNovel.id} />
-        ) : view === "git" ? (
+        ) : (
           <GitView novelId={activeNovel.id} />
-        ) : moduleKeys.includes(view as ModuleKind) ? (
-          <ModulesView key={`${activeNovel.id}:${view}`} novelId={activeNovel.id} module={view as ModuleKind} />
-        ) : null}
+        )}
       </main>
 
-      {/* New Novel / Story Architect Modal */}
+      {/* Open Existing Folder Modal */}
       {showOpenModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="w-full max-w-md space-y-3 rounded-xl border border-stone-700 bg-stone-900 p-6 shadow-2xl">
             <h3 className="text-lg font-semibold text-stone-100">Open Existing Novel Folder</h3>
             <p className="text-xs text-stone-400">Enter the absolute path to a folder containing `novel.json`.</p>
@@ -422,11 +394,13 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {/* New Novel / Story Architect Modal */}
       {showNewModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="w-full max-w-lg space-y-4 rounded-xl border border-stone-700 bg-stone-900 p-6 shadow-2xl">
             <div>
-              <h3 className="text-lg font-semibold text-stone-100">Create Novel & Story Architect</h3>
+              <h3 className="text-lg font-semibold text-stone-100">Create Novel &amp; Story Architect</h3>
               <p className="text-xs text-stone-400">
                 Creates a portable plain-file folder with its own internal Git repo.
               </p>
