@@ -1,7 +1,8 @@
-import { useState } from "react";
-import { Plus, AlertTriangle, CheckCircle2, Clock, Sparkles, ArrowRight, BookOpen, PenTool, BarChart3, Library } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Plus, AlertTriangle, CheckCircle2, Clock, Sparkles, ArrowRight, BookOpen, PenTool, BarChart3, Library, Pencil, Layers, Trash2 } from "lucide-react";
 import { api } from "../lib/api";
-import { CHAPTER_STATUSES, ChapterCard, ChapterStatus, Storyboard } from "../lib/types";
+import { CHAPTER_STATUSES, ChapterCard, ChapterStatus, Character, Storyboard, WorldData } from "../lib/types";
+import { ChapterEditorModal } from "./ChapterEditorModal";
 
 interface Props {
   novelId: string;
@@ -14,9 +15,21 @@ interface Props {
 
 export function StoryboardView({ novelId, novelTitle, storyboard, onUpdate, onOpenChapter, onNavigate }: Props) {
   const [showAdd, setShowAdd] = useState(false);
+  const [showStructure, setShowStructure] = useState(false);
+  const [editingChapter, setEditingChapter] = useState<ChapterCard | null>(null);
+  const [characters, setCharacters] = useState<Character[]>([]);
+  const [world, setWorld] = useState<WorldData>({ locations: [], edges: [], factions: [], rules: [], items: [] });
+  const [newVolTitle, setNewVolTitle] = useState("");
+  const [newArcTitle, setNewArcTitle] = useState("");
+  const [newArcVolId, setNewArcVolId] = useState("");
   const [newTitle, setNewTitle] = useState("");
   const [newBrief, setNewBrief] = useState("");
   const [adding, setAdding] = useState(false);
+
+  useEffect(() => {
+    api.get<Character[]>(`/novels/${novelId}/modules/characters`).then(setCharacters).catch(() => {});
+    api.get<WorldData>(`/novels/${novelId}/modules/world`).then(setWorld).catch(() => {});
+  }, [novelId]);
 
   const saveBoard = async (next: Storyboard) => {
     const saved = await api.put<Storyboard>(`/novels/${novelId}/storyboard`, next);
@@ -91,6 +104,9 @@ export function StoryboardView({ novelId, novelTitle, storyboard, onUpdate, onOp
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <button className="btn-secondary" onClick={() => setShowStructure((v) => !v)}>
+            <Layers className="h-3.5 w-3.5" /> Volumes &amp; Arcs
+          </button>
           <button className="btn-secondary" onClick={() => setShowAdd(!showAdd)}>
             <Plus className="h-3.5 w-3.5" /> New Chapter
           </button>
@@ -158,6 +174,123 @@ export function StoryboardView({ novelId, novelTitle, storyboard, onUpdate, onOp
           </div>
         </button>
       </div>
+
+      {/* Collapsible Volumes & Arcs Structure Panel */}
+      {showStructure && (
+        <div className="card grid grid-cols-1 gap-4 border-amber-500/40 text-xs md:grid-cols-2">
+          <div className="space-y-2">
+            <div className="font-semibold text-stone-200">Volumes ({storyboard.volumes.length})</div>
+            <div className="flex gap-2">
+              <input
+                className="input"
+                placeholder="New volume title..."
+                value={newVolTitle}
+                onChange={(e) => setNewVolTitle(e.target.value)}
+              />
+              <button
+                className="btn-secondary shrink-0"
+                onClick={async () => {
+                  if (!newVolTitle.trim()) return;
+                  await saveBoard({
+                    ...storyboard,
+                    volumes: [
+                      ...storyboard.volumes,
+                      {
+                        id: `vol_${Math.random().toString(16).slice(2, 10)}`,
+                        title: newVolTitle.trim(),
+                        summary: "",
+                        order: storyboard.volumes.length,
+                      },
+                    ],
+                  });
+                  setNewVolTitle("");
+                }}
+              >
+                Add
+              </button>
+            </div>
+            {storyboard.volumes.map((v) => (
+              <div key={v.id} className="flex items-center justify-between rounded bg-stone-950 px-2.5 py-1.5">
+                <span className="font-medium text-stone-200">{v.title}</span>
+                <button
+                  aria-label={`Delete volume ${v.title}`}
+                  className="text-stone-500 hover:text-red-400"
+                  onClick={() =>
+                    saveBoard({
+                      ...storyboard,
+                      volumes: storyboard.volumes.filter((x) => x.id !== v.id),
+                    })
+                  }
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+          <div className="space-y-2">
+            <div className="font-semibold text-stone-200">Arcs ({storyboard.arcs.length})</div>
+            <div className="flex flex-wrap gap-2">
+              <input
+                className="input flex-1"
+                placeholder="New arc title..."
+                value={newArcTitle}
+                onChange={(e) => setNewArcTitle(e.target.value)}
+              />
+              {storyboard.volumes.length > 0 && (
+                <select
+                  className="input w-36"
+                  value={newArcVolId}
+                  onChange={(e) => setNewArcVolId(e.target.value)}
+                >
+                  <option value="">No volume</option>
+                  {storyboard.volumes.map((v) => (
+                    <option key={v.id} value={v.id}>{v.title}</option>
+                  ))}
+                </select>
+              )}
+              <button
+                className="btn-secondary shrink-0"
+                onClick={async () => {
+                  if (!newArcTitle.trim()) return;
+                  await saveBoard({
+                    ...storyboard,
+                    arcs: [
+                      ...storyboard.arcs,
+                      {
+                        id: `arc_${Math.random().toString(16).slice(2, 10)}`,
+                        volume_id: newArcVolId || null,
+                        title: newArcTitle.trim(),
+                        summary: "",
+                        order: storyboard.arcs.length,
+                      },
+                    ],
+                  });
+                  setNewArcTitle("");
+                }}
+              >
+                Add
+              </button>
+            </div>
+            {storyboard.arcs.map((a) => (
+              <div key={a.id} className="flex items-center justify-between rounded bg-stone-950 px-2.5 py-1.5">
+                <span className="font-medium text-stone-200">{a.title}</span>
+                <button
+                  aria-label={`Delete arc ${a.title}`}
+                  className="text-stone-500 hover:text-red-400"
+                  onClick={() =>
+                    saveBoard({
+                      ...storyboard,
+                      arcs: storyboard.arcs.filter((x) => x.id !== a.id),
+                    })
+                  }
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Collapsible New Chapter Form */}
       {showAdd && (
@@ -272,9 +405,10 @@ export function StoryboardView({ novelId, novelTitle, storyboard, onUpdate, onOp
                         </span>
                       )}
                     </div>
-                    <div className="mt-2 border-t border-stone-800/70 pt-2">
+                    <div className="mt-2 flex items-center gap-1.5 border-t border-stone-800/70 pt-2">
                       <select
-                        className="w-full rounded bg-stone-900 px-1.5 py-1 text-[11px] text-stone-300 focus:outline-none"
+                        aria-label={`Move chapter ${ch.number} status`}
+                        className="flex-1 rounded bg-stone-900 px-1.5 py-1 text-[11px] text-stone-300 focus:outline-none"
                         value={ch.status}
                         onChange={(e) => moveStatus(ch.id, e.target.value as ChapterStatus)}
                       >
@@ -284,6 +418,15 @@ export function StoryboardView({ novelId, novelTitle, storyboard, onUpdate, onOp
                           </option>
                         ))}
                       </select>
+                      <button
+                        type="button"
+                        aria-label={`Edit chapter ${ch.number} metadata`}
+                        title="Edit brief, POV, location, cast & scenes"
+                        className="rounded bg-stone-900 p-1 text-stone-400 hover:text-amber-400"
+                        onClick={() => setEditingChapter(ch)}
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
                     </div>
                   </div>
                 ))}
@@ -295,6 +438,28 @@ export function StoryboardView({ novelId, novelTitle, storyboard, onUpdate, onOp
           );
         })}
       </div>
+
+      {editingChapter && (
+        <ChapterEditorModal
+          chapter={editingChapter}
+          storyboard={storyboard}
+          characters={characters}
+          locations={world.locations}
+          onSave={async (updated) => {
+            await saveBoard({
+              ...storyboard,
+              chapters: storyboard.chapters.map((c) => (c.id === updated.id ? updated : c)),
+            });
+          }}
+          onDelete={async (chId) => {
+            await saveBoard({
+              ...storyboard,
+              chapters: storyboard.chapters.filter((c) => c.id !== chId),
+            });
+          }}
+          onClose={() => setEditingChapter(null)}
+        />
+      )}
     </div>
   );
 }

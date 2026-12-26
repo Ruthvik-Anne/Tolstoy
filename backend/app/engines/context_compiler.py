@@ -139,13 +139,34 @@ def compile_context(
                 + (f" ({r.notes})" if r.notes else "")
                 for r in ch.relationships
             ]
+            phys = eff.physical
+            phys_parts = [
+                f"eyes: {phys.eye_color}" if phys.eye_color else "",
+                f"hair: {phys.hair}" if phys.hair else "",
+                f"build: {phys.build}" if phys.build else "",
+                f"scars: {', '.join(phys.scars)}" if phys.scars else "",
+                f"clothing: {phys.clothing_default}" if phys.clothing_default else "",
+            ]
+            phys_line = ", ".join(p for p in phys_parts if p)
+            arc_parts = [
+                f"ghost={ch.ghost}" if ch.ghost else "",
+                f"wound={ch.wound}" if ch.wound else "",
+                f"lie={ch.lie}" if ch.lie else "",
+                f"truth={ch.truth}" if ch.truth else "",
+                f"want={ch.want}" if ch.want else "",
+                f"need={ch.need}" if ch.need else "",
+            ]
+            arc_line = " | ".join(p for p in arc_parts if p)
             c_text = (
                 f"CHARACTER: {ch.name} ({ch.role}, status={eff.status}, rank={eff.rank})\n"
                 + (f"  Persona: {ch.persona}\n" if ch.persona else f"  Summary: {ch.summary}\n" if ch.summary else "")
                 + (f"  Backstory: {ch.backstory}\n" if ch.backstory else "")
                 + (f"  Capabilities: {ch.capabilities}\n" if ch.capabilities else "")
+                + (f"  Physical: {phys_line}\n" if phys_line else "")
+                + (f"  Arc: {arc_line}\n" if arc_line else "")
                 + (f"  Voice: {', '.join(ch.voice_quirks)}\n" if ch.voice_quirks else "")
-                + (f"  Relationships:\n" + "\n".join(rel_lines) + "\n" if rel_lines else "")
+                + (f"  Subtext rules: {'; '.join(ch.subtext_rules)}\n" if ch.subtext_rules else "")
+                + ("  Relationships:\n" + "\n".join(rel_lines) + "\n" if rel_lines else "")
                 + (f"  Skills unlocked: {', '.join(eff.skills_unlocked)}\n" if eff.skills_unlocked else "")
                 + (f"  Active injuries: {', '.join(injury_lines)}\n" if injury_lines else "")
                 + (f"  Known facts (at Ch {chapter.number}):\n" + "\n".join(known_lines) + "\n" if known_lines else "")

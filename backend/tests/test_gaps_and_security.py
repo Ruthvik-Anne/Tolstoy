@@ -116,7 +116,8 @@ def test_edge_cases_and_error_codes(tmp_path: Path, monkeypatch):
     assert client.get("/api/novels/nvl_sample01/engines/progress/missing_char").status_code == 404
 
 
-def test_50_chapter_stress_regression(tmp_path: Path):
+def test_50_chapter_stress_regression(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("TOLSTOY_HOME", str(tmp_path / "tolstoy_home"))
     store = NovelFileStore(tmp_path / "stress50")
     store.initialize(NovelMetadata(title="Fifty Chapters"))
     store.save_characters([Character(id="chr_p", name="Hero", role="protagonist")])
@@ -231,3 +232,76 @@ def test_relationships_and_npc_groups_in_context(tmp_path: Path, monkeypatch):
     assert "Kael: rival" in joined
     assert "Academy Co-students" in joined
     assert "Stealth and locks" in joined
+
+
+def test_spend_cap_enforced_and_context_depth_and_hair_drift_and_pin_reject(tmp_path: Path, monkeypatch):
+    import asyncio
+
+    from app.ai.router import AIProviderError, generate_with_role
+    from app.engines.context_compiler import compile_context
+    from app.models.schemas import AppSettings, SpendRecord
+    from app.storage.export import export_json_bundle
+
+    monkeypatch.setenv("TOLSTOY_HOME", str(tmp_path / "home"))
+
+    # 1. Spend cap is enforced before making a cloud provider call
+    cfg = AppSettings(daily_spend_cap_usd=0.01, per_chapter_spend_cap_usd=0.01)
+    cfg.routing["writer"].provider_id = "openai"
+    cfg.routing["writer"].model = "gpt-4o"
+    cfg.spend_log.append(SpendRecord(cost_usd=0.05))
+    with pytest.raises(AIProviderError, match="Daily spend cap"):
+        asyncio.run(generate_with_role("writer", "sys", "usr", settings=cfg))
+
+    # 2. Context compiler includes ghost/wound/lie/truth/want/need/subtext_rules/physical
+    store = NovelFileStore(tmp_path / "depth_nvl")
+    store.initialize(NovelMetadata(title="Depth Novel"))
+    hero = Character(
+        id="chr_d",
+        name="Sera",
+        role="protagonist",
+        ghost="Lost her ship",
+        wound="Fears open water",
+        lie="Alone is safer",
+        truth="Crew matters",
+        want="Pay the debt",
+        need="Trust allies",
+        subtext_rules=["Checks compass when lying"],
+        always_include=True,
+    )
+    hero.physical.eye_color = "gray"
+    hero.physical.hair = "short dark"
+    hero.physical.scars = ["palm burn"]
+    store.save_characters([hero])
+    c1 = ChapterCard(id="ch_1", number=1, title="Harbor", pov_character_id="chr_d", present_character_ids=["chr_d"])
+    store.save_storyboard(Storyboard(chapters=[c1]))
+    store.save_chapter_prose("ch_1", "Sera brushed her bright blonde hair from her face.", c1)
+
+    pkt = compile_context(store, c1)
+    ctx_text = pkt.dynamic_context
+    assert "ghost=Lost her ship" in ctx_text
+    assert "lie=Alone is safer" in ctx_text
+    assert "Checks compass when lying" in ctx_text
+    assert "eyes: gray" in ctx_text
+    assert "scars: palm burn" in ctx_text
+
+    # 3. Hair color drift caught by regression tests
+    issues = run_regression_tests(store)
+    assert any(i.category == "trait" and "hair" in i.message.lower() for i in issues)
+
+    # 4. JSON export includes npc_groups, review_pins, dpo_pairs
+    bundle = json.loads(export_json_bundle(store))
+    assert "npc_groups" in bundle
+    assert "review_pins" in bundle
+    assert "dpo_pairs" in bundle
+
+    # 5. Pin reject endpoint works
+    client = TestClient(app)
+    nid = client.post("/api/novels", json={"title": "Pin Reject Novel"}).json()["id"]
+    ch_id = client.get(f"/api/novels/{nid}/storyboard").json()["chapters"][0]["id"]
+    pin = client.post(
+        f"/api/novels/{nid}/chapters/{ch_id}/pins",
+        json={"selected_text": "Some line", "instruction": "Tighten"},
+    ).json()
+    rej = client.post(f"/api/novels/{nid}/chapters/{ch_id}/pins/{pin['id']}/reject").json()
+    assert rej["ok"] is True
+    assert rej["pin"]["status"] == "rejected"

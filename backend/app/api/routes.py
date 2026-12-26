@@ -575,6 +575,19 @@ async def accept_pin(novel_id: str, chapter_id: str, pin_id: str) -> dict[str, A
     return {"ok": True, "prose": prose, "word_count": ch.word_count}
 
 
+@router.post("/novels/{novel_id}/chapters/{chapter_id}/pins/{pin_id}/reject")
+async def reject_pin(novel_id: str, chapter_id: str, pin_id: str) -> dict[str, Any]:
+    store = _resolve_novel_store(novel_id)
+    _get_chapter(store, chapter_id)
+    pins = store.load_review_pins()
+    pin = next((p for p in pins if p.id == pin_id and p.chapter_id == chapter_id), None)
+    if not pin:
+        raise HTTPException(status_code=404, detail="Pin not found")
+    pin.status = "rejected"
+    store.save_review_pins(pins)
+    return {"ok": True, "pin": pin.model_dump(mode="json")}
+
+
 # ---------------------------------------------------------------------------
 # Internal Per-Novel Git Version Control & What-If Branches
 # ---------------------------------------------------------------------------

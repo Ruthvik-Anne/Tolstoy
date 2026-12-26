@@ -128,39 +128,69 @@ def run_regression_tests(
                             )
                         )
 
-        # 3b. Physical trait drift check (eye color)
+        # 3b. Physical trait drift check (eye & hair color)
         if is_target and "trait" in enabled_cats and prose_lower:
             color_words = ("blue", "green", "gray", "grey", "brown", "amber", "hazel", "red", "violet", "black", "gold")
+            hair_words = ("black", "dark", "brown", "blonde", "blond", "red", "auburn", "silver", "white", "gray", "grey", "golden")
             for char in chars:
                 canon_eye = char.physical.eye_color.strip().lower()
-                if not canon_eye:
-                    continue
+                canon_hair = char.physical.hair.strip().lower()
                 for name in [char.name, *char.aliases]:
                     if not name:
                         continue
-                    for tm in re.finditer(
-                        rf"\b{re.escape(name)}\b[^.!?]{{0,60}}\b({'|'.join(color_words)})\s+eyes\b",
-                        prose,
-                        re.IGNORECASE,
-                    ):
-                        found_color = tm.group(1).lower()
-                        # Normalize grey/gray equivalence
-                        norm_found = "gray" if found_color == "grey" else found_color
-                        norm_canon = "gray" if canon_eye == "grey" else canon_eye
-                        if norm_found != norm_canon:
-                            issues.append(
-                                RegressionIssue(
-                                    test_id="builtin_trait",
-                                    test_name="Physical Trait Drift",
-                                    category="trait",
-                                    severity="warning",
-                                    chapter_number=ch.number,
-                                    message=f"Trait drift for '{char.name}': prose says '{found_color} eyes' but canon is '{canon_eye}'.",
-                                    evidence=tm.group(0)[:100],
-                                    suggestion=f"Update prose to '{canon_eye} eyes' or record a trait_updates ProgressDelta.",
+                    if canon_eye:
+                        for tm in re.finditer(
+                            rf"\b{re.escape(name)}\b[^.!?]{{0,60}}\b({'|'.join(color_words)})\s+eyes\b",
+                            prose,
+                            re.IGNORECASE,
+                        ):
+                            found_color = tm.group(1).lower()
+                            norm_found = "gray" if found_color == "grey" else found_color
+                            norm_canon = "gray" if canon_eye == "grey" else canon_eye
+                            if norm_found != norm_canon:
+                                issues.append(
+                                    RegressionIssue(
+                                        test_id="builtin_trait",
+                                        test_name="Physical Trait Drift",
+                                        category="trait",
+                                        severity="warning",
+                                        chapter_number=ch.number,
+                                        message=f"Trait drift for '{char.name}': prose says '{found_color} eyes' but canon is '{canon_eye}'.",
+                                        evidence=tm.group(0)[:100],
+                                        suggestion=f"Update prose to '{canon_eye} eyes' or record a trait_updates ProgressDelta.",
+                                    )
                                 )
-                            )
-                            break
+                                break
+                    if canon_hair:
+                        canon_hair_color = next((hw for hw in hair_words if hw in canon_hair), "")
+                        if canon_hair_color:
+                            norm_canon_hair = "gray" if canon_hair_color == "grey" else ("blonde" if canon_hair_color == "blond" else canon_hair_color)
+                            for tm in re.finditer(
+                                rf"\b{re.escape(name)}\b[^.!?]{{0,60}}\b({'|'.join(hair_words)})\s+hair\b",
+                                prose,
+                                re.IGNORECASE,
+                            ):
+                                found_hair = tm.group(1).lower()
+                                norm_found_hair = "gray" if found_hair == "grey" else ("blonde" if found_hair == "blond" else found_hair)
+                                # Treat 'dark' and 'black'/'brown' as compatible to avoid false positives
+                                if norm_canon_hair == "dark" and norm_found_hair in ("black", "brown"):
+                                    continue
+                                if norm_found_hair == "dark" and norm_canon_hair in ("black", "brown"):
+                                    continue
+                                if norm_found_hair != norm_canon_hair:
+                                    issues.append(
+                                        RegressionIssue(
+                                            test_id="builtin_trait",
+                                            test_name="Physical Trait Drift",
+                                            category="trait",
+                                            severity="warning",
+                                            chapter_number=ch.number,
+                                            message=f"Trait drift for '{char.name}': prose says '{found_hair} hair' but canon is '{char.physical.hair}'.",
+                                            evidence=tm.group(0)[:100],
+                                            suggestion=f"Update prose to match '{char.physical.hair}' or record a trait_updates ProgressDelta.",
+                                        )
+                                    )
+                                    break
 
         # 4. Travel feasibility check
         if ch.location_id:

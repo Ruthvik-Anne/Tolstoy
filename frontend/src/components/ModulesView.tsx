@@ -33,6 +33,7 @@ const rid = (prefix: string) => `${prefix}_${Math.random().toString(16).slice(2,
 export function ModulesView({ novelId, module }: { novelId: string; module: ModuleKind }) {
   const [data, setData] = useState<unknown>(null);
   const [characters, setCharacters] = useState<Character[]>([]);
+  const [worldLocations, setWorldLocations] = useState<WorldData["locations"]>([]);
   const [rawJson, setRawJson] = useState("");
   const [jsonMode, setJsonMode] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
@@ -59,6 +60,11 @@ export function ModulesView({ novelId, module }: { novelId: string; module: Modu
     if (module === "progress" || module === "world" || module === "timeline") {
       api.get<Character[]>(`/novels/${novelId}/modules/characters`).then((res) => {
         if (active) setCharacters(res);
+      }).catch(() => {});
+    }
+    if (module === "timeline") {
+      api.get<WorldData>(`/novels/${novelId}/modules/world`).then((res) => {
+        if (active) setWorldLocations(res.locations || []);
       }).catch(() => {});
     }
     return () => {
@@ -161,7 +167,13 @@ export function ModulesView({ novelId, module }: { novelId: string; module: Modu
       ) : module === "plot" ? (
         <PlotPanel plot={data as PlotData} onSave={save} />
       ) : module === "timeline" ? (
-        <TimelinePanel timeline={data as TimelineData} issues={tlIssues} onSave={save} />
+        <TimelinePanel
+          timeline={data as TimelineData}
+          characters={characters}
+          locations={worldLocations}
+          issues={tlIssues}
+          onSave={save}
+        />
       ) : module === "tests" ? (
         <TestsPanel tests={data as RegressionTest[]} issues={regIssues} onSave={save} />
       ) : module === "style" ? (
@@ -758,11 +770,52 @@ function ProgressPanel({
 function SystemsPanel({ systems, onSave }: { systems: PowerSystem[]; onSave: (x: PowerSystem[]) => void }) {
   const [name, setName] = useState("");
   const [ranks, setRanks] = useState("Novice, Adept, Master");
+  const [skillDrafts, setSkillDrafts] = useState<Record<string, { name: string; desc: string; cost: string; cooldown: string }>>({});
+  const [limitDrafts, setLimitDrafts] = useState<Record<string, string>>({});
+
   const add = () => {
     if (!name.trim()) return;
     onSave([...systems, { id: rid("sys"), name: name.trim(), description: "", ranks: ranks.split(",").map((r) => r.trim()).filter(Boolean), scaling_curve: "", hard_limits: [], skills: [] }]);
     setName("");
   };
+
+  const addLimit = (sysId: string) => {
+    const val = (limitDrafts[sysId] || "").trim();
+    if (!val) return;
+    onSave(systems.map((s) => (s.id === sysId ? { ...s, hard_limits: [...s.hard_limits, val] } : s)));
+    setLimitDrafts((prev) => ({ ...prev, [sysId]: "" }));
+  };
+
+  const addSkill = (sysId: string) => {
+    const d = skillDrafts[sysId];
+    if (!d?.name?.trim()) return;
+    onSave(
+      systems.map((s) =>
+        s.id === sysId
+          ? {
+              ...s,
+              skills: [
+                ...s.skills,
+                {
+                  id: rid("skl"),
+                  name: d.name.trim(),
+                  description: d.desc.trim(),
+                  min_rank_numeric: 0,
+                  prerequisites: [],
+                  cost: d.cost.trim(),
+                  cooldown: d.cooldown.trim(),
+                  counters: [],
+                  hard_limit: "",
+                  keywords: [d.name.trim().toLowerCase()],
+                },
+              ],
+            }
+          : s
+      )
+    );
+    setSkillDrafts((prev) => ({ ...prev, [sysId]: { name: "", desc: "", cost: "", cooldown: "" } }));
+  };
+
   return (
     <div className="space-y-3 text-xs">
       <div className="flex flex-wrap gap-2">
@@ -770,27 +823,105 @@ function SystemsPanel({ systems, onSave }: { systems: PowerSystem[]; onSave: (x:
         <input className="input max-w-sm" placeholder="Ranks (comma separated)" value={ranks} onChange={(e) => setRanks(e.target.value)} />
         <button className="btn-primary" onClick={add}><Plus className="h-3.5 w-3.5" /> Add System</button>
       </div>
-      {systems.map((sys) => (
-        <div key={sys.id} className="card space-y-2">
-          <div className="flex items-center justify-between">
-            <div className="text-sm font-semibold text-stone-100">{sys.name}</div>
-            <button aria-label={`Delete power system ${sys.name}`} className="btn-ghost p-2 text-stone-500 hover:text-red-400" onClick={() => onSave(systems.filter((x) => x.id !== sys.id))}>
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
-          </div>
-          <div className="text-stone-400">Ranks: <span className="text-amber-300">{sys.ranks.join(" → ")}</span></div>
-          {sys.hard_limits.length > 0 && <div className="text-stone-400">Hard limits: {sys.hard_limits.join(" · ")}</div>}
-          <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-            {sys.skills.map((sk) => (
-              <div key={sk.id} className="rounded bg-stone-950 p-2.5">
-                <div className="font-semibold text-stone-200">{sk.name}</div>
-                <div className="text-stone-400">{sk.description}</div>
-                <div className="mt-1 text-[10px] text-stone-500">Cost: {sk.cost || "—"} · Cooldown: {sk.cooldown || "—"}</div>
+      {systems.map((sys) => {
+        const sd = skillDrafts[sys.id] || { name: "", desc: "", cost: "", cooldown: "" };
+        return (
+          <div key={sys.id} className="card space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="text-sm font-semibold text-stone-100">{sys.name}</div>
+              <button aria-label={`Delete power system ${sys.name}`} className="btn-ghost p-2 text-stone-500 hover:text-red-400" onClick={() => onSave(systems.filter((x) => x.id !== sys.id))}>
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <div className="text-stone-400">Ranks: <span className="text-amber-300">{sys.ranks.join(" → ")}</span></div>
+
+            {/* Hard Limits */}
+            <div className="space-y-1.5 rounded bg-stone-950 p-2.5">
+              <div className="font-semibold text-stone-300">Hard Limits ({sys.hard_limits.length})</div>
+              <div className="flex gap-2">
+                <input
+                  className="input text-xs"
+                  placeholder="Add hard limit (e.g. 'Iron disrupts ink seals')..."
+                  value={limitDrafts[sys.id] || ""}
+                  onChange={(e) => setLimitDrafts((prev) => ({ ...prev, [sys.id]: e.target.value }))}
+                  onKeyDown={(e) => e.key === "Enter" && addLimit(sys.id)}
+                />
+                <button className="btn-secondary shrink-0" onClick={() => addLimit(sys.id)}>Add</button>
               </div>
-            ))}
+              {sys.hard_limits.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {sys.hard_limits.map((lim, idx) => (
+                    <span key={idx} className="badge gap-1 bg-stone-800 text-stone-300">
+                      {lim}
+                      <button
+                        type="button"
+                        className="text-stone-500 hover:text-red-400"
+                        onClick={() =>
+                          onSave(systems.map((s) => (s.id === sys.id ? { ...s, hard_limits: s.hard_limits.filter((_, i) => i !== idx) } : s)))
+                        }
+                      >×</button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Skills */}
+            <div className="space-y-2 rounded bg-stone-950 p-2.5">
+              <div className="font-semibold text-stone-300">Skills ({sys.skills.length})</div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
+                <input
+                  className="input text-xs"
+                  placeholder="Skill name..."
+                  value={sd.name}
+                  onChange={(e) => setSkillDrafts((prev) => ({ ...prev, [sys.id]: { ...sd, name: e.target.value } }))}
+                />
+                <input
+                  className="input text-xs"
+                  placeholder="Cost (opt)"
+                  value={sd.cost}
+                  onChange={(e) => setSkillDrafts((prev) => ({ ...prev, [sys.id]: { ...sd, cost: e.target.value } }))}
+                />
+                <input
+                  className="input text-xs"
+                  placeholder="Cooldown (opt)"
+                  value={sd.cooldown}
+                  onChange={(e) => setSkillDrafts((prev) => ({ ...prev, [sys.id]: { ...sd, cooldown: e.target.value } }))}
+                />
+                <button className="btn-secondary justify-center" onClick={() => addSkill(sys.id)}>
+                  <Plus className="h-3.5 w-3.5" /> Add Skill
+                </button>
+              </div>
+              <input
+                className="input text-xs"
+                placeholder="Skill effect / description..."
+                value={sd.desc}
+                onChange={(e) => setSkillDrafts((prev) => ({ ...prev, [sys.id]: { ...sd, desc: e.target.value } }))}
+              />
+              <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+                {sys.skills.map((sk) => (
+                  <div key={sk.id} className="flex items-start justify-between gap-2 rounded bg-stone-900 p-2.5">
+                    <div>
+                      <div className="font-semibold text-stone-200">{sk.name}</div>
+                      {sk.description && <div className="text-stone-400">{sk.description}</div>}
+                      <div className="mt-1 text-[10px] text-stone-500">Cost: {sk.cost || "—"} · Cooldown: {sk.cooldown || "—"}</div>
+                    </div>
+                    <button
+                      aria-label={`Delete skill ${sk.name}`}
+                      className="text-stone-500 hover:text-red-400"
+                      onClick={() =>
+                        onSave(systems.map((s) => (s.id === sys.id ? { ...s, skills: s.skills.filter((x) => x.id !== sk.id) } : s)))
+                      }
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
       {systems.length === 0 && <p className="text-stone-500">No power system defined (optional — leave empty for non-system stories).</p>}
     </div>
   );
@@ -801,7 +932,23 @@ function WorldPanel({ world, onSave }: { world: WorldData; onSave: (x: WorldData
   const [locName, setLocName] = useState("");
   const [locRegion, setLocRegion] = useState("");
   const [ruleTitle, setRuleTitle] = useState("");
+  const [ruleLayer, setRuleLayer] = useState<"hard_invariant" | "soft_norm" | "secret">("hard_invariant");
   const [ruleDesc, setRuleDesc] = useState("");
+
+  const [facName, setFacName] = useState("");
+  const [facAgenda, setFacAgenda] = useState("");
+  const [facPower, setFacPower] = useState(5);
+
+  const [edgeFrom, setEdgeFrom] = useState("");
+  const [edgeTo, setEdgeTo] = useState("");
+  const [edgeDays, setEdgeDays] = useState(1);
+  const [edgeKm, setEdgeKm] = useState(10);
+  const [edgeMode, setEdgeMode] = useState("foot");
+
+  const [itemName, setItemName] = useState("");
+  const [itemSig, setItemSig] = useState("");
+  const [itemDesc, setItemDesc] = useState("");
+
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 text-xs">
       <div className="card space-y-2.5">
@@ -829,14 +976,21 @@ function WorldPanel({ world, onSave }: { world: WorldData; onSave: (x: WorldData
       <div className="card space-y-2.5">
         <div className="text-sm font-semibold text-stone-100">World Rules ({world.rules.length})</div>
         <div className="space-y-2">
-          <input className="input" placeholder="Rule title..." value={ruleTitle} onChange={(e) => setRuleTitle(e.target.value)} />
+          <div className="flex gap-2">
+            <input className="input flex-1" placeholder="Rule title..." value={ruleTitle} onChange={(e) => setRuleTitle(e.target.value)} />
+            <select className="input w-36" value={ruleLayer} onChange={(e) => setRuleLayer(e.target.value as typeof ruleLayer)}>
+              <option value="hard_invariant">Hard invariant</option>
+              <option value="soft_norm">Soft norm</option>
+              <option value="secret">Secret</option>
+            </select>
+          </div>
           <div className="flex gap-2">
             <input className="input" placeholder="Description..." value={ruleDesc} onChange={(e) => setRuleDesc(e.target.value)} />
             <button
               className="btn-primary shrink-0"
               onClick={() => {
                 if (!ruleTitle.trim()) return;
-                onSave({ ...world, rules: [...world.rules, { id: rid("rul"), title: ruleTitle.trim(), layer: "hard_invariant", description: ruleDesc, keywords: [], always_include: true }] });
+                onSave({ ...world, rules: [...world.rules, { id: rid("rul"), title: ruleTitle.trim(), layer: ruleLayer, description: ruleDesc, keywords: [], always_include: ruleLayer === "hard_invariant" }] });
                 setRuleTitle(""); setRuleDesc("");
               }}
             >Add</button>
@@ -850,21 +1004,120 @@ function WorldPanel({ world, onSave }: { world: WorldData; onSave: (x: WorldData
         ))}
       </div>
 
-      <div className="card space-y-2 lg:col-span-2">
-        <div className="text-sm font-semibold text-stone-100">Factions ({world.factions.length}) & Travel Edges ({world.edges.length})</div>
-        <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-          {world.factions.map((f) => (
-            <div key={f.id} className="rounded bg-stone-950 p-2.5">
+      {/* Factions */}
+      <div className="card space-y-2.5">
+        <div className="text-sm font-semibold text-stone-100">Factions ({world.factions.length})</div>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <input className="input sm:col-span-2" placeholder="Faction name..." value={facName} onChange={(e) => setFacName(e.target.value)} />
+          <input type="number" min={1} max={10} className="input" placeholder="Power 1-10" value={facPower} onChange={(e) => setFacPower(Number(e.target.value))} />
+        </div>
+        <div className="flex gap-2">
+          <input className="input" placeholder="Agenda / goal..." value={facAgenda} onChange={(e) => setFacAgenda(e.target.value)} />
+          <button
+            className="btn-primary shrink-0"
+            onClick={() => {
+              if (!facName.trim()) return;
+              onSave({
+                ...world,
+                factions: [
+                  ...world.factions,
+                  { id: rid("fac"), name: facName.trim(), agenda: facAgenda.trim(), power_level: Math.max(1, Math.min(10, facPower)), territory: "", trigger_keywords: [facName.trim().toLowerCase()] },
+                ],
+              });
+              setFacName(""); setFacAgenda("");
+            }}
+          >Add</button>
+        </div>
+        {world.factions.map((f) => (
+          <div key={f.id} className="flex items-center justify-between rounded bg-stone-950 p-2.5">
+            <div>
               <strong className="text-stone-100">{f.name}</strong> <span className="badge bg-stone-800 text-stone-400">Power {f.power_level}/10</span>
               <div className="text-stone-400">{f.agenda}</div>
             </div>
-          ))}
+            <button aria-label={`Delete faction ${f.name}`} className="btn-ghost p-2 text-stone-500 hover:text-red-400" onClick={() => onSave({ ...world, factions: world.factions.filter((x) => x.id !== f.id) })}>
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        ))}
+      </div>
+
+      {/* Items */}
+      <div className="card space-y-2.5">
+        <div className="text-sm font-semibold text-stone-100">Items &amp; Artifacts ({world.items.length})</div>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <input className="input" placeholder="Item name..." value={itemName} onChange={(e) => setItemName(e.target.value)} />
+          <input className="input" placeholder="Significance (opt)" value={itemSig} onChange={(e) => setItemSig(e.target.value)} />
+        </div>
+        <div className="flex gap-2">
+          <input className="input" placeholder="Description..." value={itemDesc} onChange={(e) => setItemDesc(e.target.value)} />
+          <button
+            className="btn-primary shrink-0"
+            onClick={() => {
+              if (!itemName.trim()) return;
+              onSave({
+                ...world,
+                items: [
+                  ...world.items,
+                  { id: rid("itm"), name: itemName.trim(), description: itemDesc.trim(), significance: itemSig.trim(), trigger_keywords: [itemName.trim().toLowerCase()] },
+                ],
+              });
+              setItemName(""); setItemSig(""); setItemDesc("");
+            }}
+          >Add</button>
+        </div>
+        {world.items.map((it) => (
+          <div key={it.id} className="flex items-center justify-between rounded bg-stone-950 p-2.5">
+            <div>
+              <strong className="text-stone-100">{it.name}</strong>
+              {it.significance && <span className="ml-2 text-amber-400">· {it.significance}</span>}
+              {it.description && <div className="text-stone-400">{it.description}</div>}
+            </div>
+            <button aria-label={`Delete item ${it.name}`} className="btn-ghost p-2 text-stone-500 hover:text-red-400" onClick={() => onSave({ ...world, items: world.items.filter((x) => x.id !== it.id) })}>
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        ))}
+      </div>
+
+      {/* Travel Graph Edges */}
+      <div className="card space-y-2.5 lg:col-span-2">
+        <div className="text-sm font-semibold text-stone-100">Travel Graph Edges ({world.edges.length})</div>
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-6">
+          <select className="input" value={edgeFrom} onChange={(e) => setEdgeFrom(e.target.value)}>
+            <option value="">From location...</option>
+            {world.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+          </select>
+          <select className="input" value={edgeTo} onChange={(e) => setEdgeTo(e.target.value)}>
+            <option value="">To location...</option>
+            {world.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+          </select>
+          <input type="number" step="0.25" className="input" placeholder="Days" value={edgeDays} onChange={(e) => setEdgeDays(Number(e.target.value))} />
+          <input type="number" className="input" placeholder="km" value={edgeKm} onChange={(e) => setEdgeKm(Number(e.target.value))} />
+          <input className="input" placeholder="Mode (foot/horse)" value={edgeMode} onChange={(e) => setEdgeMode(e.target.value)} />
+          <button
+            className="btn-primary justify-center"
+            onClick={() => {
+              if (!edgeFrom || !edgeTo || edgeFrom === edgeTo) return;
+              onSave({
+                ...world,
+                edges: [
+                  ...world.edges,
+                  { id: rid("edg"), from_location_id: edgeFrom, to_location_id: edgeTo, distance_km: edgeKm, travel_mode: edgeMode || "foot", travel_days: edgeDays, bidirectional: true, notes: "" },
+                ],
+              });
+            }}
+          >Add Route</button>
+        </div>
+        <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
           {world.edges.map((e) => {
             const fromN = world.locations.find((l) => l.id === e.from_location_id)?.name || e.from_location_id;
             const toN = world.locations.find((l) => l.id === e.to_location_id)?.name || e.to_location_id;
             return (
-              <div key={e.id} className="rounded bg-stone-950 p-2.5 text-stone-300">
-                {fromN} ↔ {toN} · <strong>{e.travel_days}d</strong> ({e.travel_mode}, {e.distance_km} km)
+              <div key={e.id} className="flex items-center justify-between rounded bg-stone-950 p-2.5 text-stone-300">
+                <span>{fromN} ↔ {toN} · <strong>{e.travel_days}d</strong> ({e.travel_mode}, {e.distance_km} km)</span>
+                <button aria-label="Delete travel route" className="btn-ghost p-1.5 text-stone-500 hover:text-red-400" onClick={() => onSave({ ...world, edges: world.edges.filter((x) => x.id !== e.id) })}>
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
               </div>
             );
           })}
@@ -877,51 +1130,167 @@ function WorldPanel({ world, onSave }: { world: WorldData; onSave: (x: WorldData
 /* ---------------- Plot ---------------- */
 function PlotPanel({ plot, onSave }: { plot: PlotData; onSave: (x: PlotData) => void }) {
   const [threadTitle, setThreadTitle] = useState("");
+  const [threadUrgency, setThreadUrgency] = useState(6);
+
+  const [miceType, setMiceType] = useState<"milieu" | "inquiry" | "character" | "event">("event");
+  const [miceTitle, setMiceTitle] = useState("");
+  const [miceOpenCh, setMiceOpenCh] = useState(1);
+
+  const [promTitle, setPromTitle] = useState("");
+  const [promText, setPromText] = useState("");
+  const [promCh, setPromCh] = useState(1);
+
+  const [tfGoal, setTfGoal] = useState("");
+  const [tfCh, setTfCh] = useState(1);
+  const [tfOutcome, setTfOutcome] = useState("no_and");
+
   return (
     <div className="space-y-4 text-xs">
       <div className="card space-y-2">
         <div className="text-sm font-semibold text-stone-100">Open Threads ({plot.open_threads.length})</div>
-        <div className="flex gap-2">
-          <input className="input" placeholder="New open plot thread..." value={threadTitle} onChange={(e) => setThreadTitle(e.target.value)} />
+        <div className="flex flex-wrap gap-2">
+          <input className="input flex-1" placeholder="New open plot thread..." value={threadTitle} onChange={(e) => setThreadTitle(e.target.value)} />
+          <input type="number" min={1} max={10} className="input w-20" title="Urgency (1-10)" value={threadUrgency} onChange={(e) => setThreadUrgency(Number(e.target.value))} />
           <button
             className="btn-primary shrink-0"
             onClick={() => {
               if (!threadTitle.trim()) return;
-              onSave({ ...plot, open_threads: [...plot.open_threads, { id: rid("thr"), title: threadTitle.trim(), description: "", opened_chapter: 1, last_touched_chapter: 1, urgency: 6, resolved: false, keywords: [] }] });
+              onSave({ ...plot, open_threads: [...plot.open_threads, { id: rid("thr"), title: threadTitle.trim(), description: "", opened_chapter: 1, last_touched_chapter: 1, urgency: Math.max(1, Math.min(10, threadUrgency)), resolved: false, keywords: [] }] });
               setThreadTitle("");
             }}
           >Add Thread</button>
         </div>
         {plot.open_threads.map((t) => (
-          <div key={t.id} className="flex items-center justify-between rounded bg-stone-950 p-2">
+          <div key={t.id} className="flex items-center justify-between gap-2 rounded bg-stone-950 p-2">
             <div>
               <strong className={t.resolved ? "line-through text-stone-500" : "text-stone-100"}>{t.title}</strong>
               <span className="ml-2 badge bg-stone-800 text-amber-300">U{t.urgency} · Last Ch {t.last_touched_chapter}</span>
             </div>
-            <button
-              className="btn-secondary text-[11px]"
-              onClick={() => onSave({ ...plot, open_threads: plot.open_threads.map((x) => (x.id === t.id ? { ...x, resolved: !x.resolved } : x)) })}
-            >{t.resolved ? "Reopen" : "Resolve"}</button>
+            <div className="flex items-center gap-1.5">
+              <button
+                className="btn-secondary text-[11px]"
+                onClick={() => onSave({ ...plot, open_threads: plot.open_threads.map((x) => (x.id === t.id ? { ...x, resolved: !x.resolved } : x)) })}
+              >{t.resolved ? "Reopen" : "Resolve"}</button>
+              <button aria-label={`Delete thread ${t.title}`} className="btn-ghost p-1.5 text-stone-500 hover:text-red-400" onClick={() => onSave({ ...plot, open_threads: plot.open_threads.filter((x) => x.id !== t.id) })}>
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
         ))}
       </div>
+
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="card space-y-2">
+        {/* MICE Quotient Threads */}
+        <div className="card space-y-2.5">
           <div className="text-sm font-semibold text-stone-100">MICE Threads ({plot.mice_threads.length})</div>
+          <div className="flex flex-wrap gap-2">
+            <select className="input w-28" value={miceType} onChange={(e) => setMiceType(e.target.value as typeof miceType)}>
+              <option value="milieu">Milieu</option>
+              <option value="inquiry">Inquiry</option>
+              <option value="character">Character</option>
+              <option value="event">Event</option>
+            </select>
+            <input className="input flex-1" placeholder="MICE thread title..." value={miceTitle} onChange={(e) => setMiceTitle(e.target.value)} />
+            <input type="number" className="input w-16" title="Opened chapter" value={miceOpenCh} onChange={(e) => setMiceOpenCh(Number(e.target.value))} />
+            <button
+              className="btn-secondary shrink-0"
+              onClick={() => {
+                if (!miceTitle.trim()) return;
+                onSave({ ...plot, mice_threads: [...plot.mice_threads, { id: rid("mice"), type: miceType, title: miceTitle.trim(), description: "", opened_chapter: miceOpenCh, closed_chapter: null, status: "open" }] });
+                setMiceTitle("");
+              }}
+            >Add</button>
+          </div>
           {plot.mice_threads.map((m) => (
-            <div key={m.id} className="rounded bg-stone-950 p-2">
-              <span className="badge bg-stone-800 text-amber-300 mr-2 uppercase">{m.type}</span>
-              <span className="text-stone-200">{m.title}</span>
-              <span className="ml-2 text-stone-500">Ch {m.opened_chapter}→{m.closed_chapter ?? "open"}</span>
+            <div key={m.id} className="flex items-center justify-between gap-2 rounded bg-stone-950 p-2">
+              <div>
+                <span className="badge bg-stone-800 text-amber-300 mr-2 uppercase">{m.type}</span>
+                <span className="text-stone-200">{m.title}</span>
+                <span className="ml-2 text-stone-500">Ch {m.opened_chapter}→{m.closed_chapter ?? "open"}</span>
+              </div>
+              <button aria-label={`Delete MICE thread ${m.title}`} className="text-stone-500 hover:text-red-400" onClick={() => onSave({ ...plot, mice_threads: plot.mice_threads.filter((x) => x.id !== m.id) })}>
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
             </div>
           ))}
         </div>
-        <div className="card space-y-2">
-          <div className="text-sm font-semibold text-stone-100">Promises & Payoffs ({plot.promises.length})</div>
+
+        {/* Promises & Payoffs */}
+        <div className="card space-y-2.5">
+          <div className="text-sm font-semibold text-stone-100">Promises &amp; Payoffs ({plot.promises.length})</div>
+          <div className="flex flex-wrap gap-2">
+            <input className="input flex-1" placeholder="Promise title..." value={promTitle} onChange={(e) => setPromTitle(e.target.value)} />
+            <input type="number" className="input w-16" title="Planted chapter" value={promCh} onChange={(e) => setPromCh(Number(e.target.value))} />
+          </div>
+          <div className="flex gap-2">
+            <input className="input flex-1" placeholder="What was promised / foreshadowed..." value={promText} onChange={(e) => setPromText(e.target.value)} />
+            <button
+              className="btn-secondary shrink-0"
+              onClick={() => {
+                if (!promTitle.trim()) return;
+                onSave({ ...plot, promises: [...plot.promises, { id: rid("prp"), title: promTitle.trim(), promise_text: promText.trim(), planted_chapter: promCh, progress_chapters: [], payoff_chapter: null, status: "promised" }] });
+                setPromTitle(""); setPromText("");
+              }}
+            >Add</button>
+          </div>
           {plot.promises.map((p) => (
-            <div key={p.id} className="rounded bg-stone-950 p-2">
-              <strong className="text-stone-100">{p.title}</strong> <span className="badge bg-stone-800 text-stone-400">{p.status}</span>
-              <div className="text-stone-400">{p.promise_text}</div>
+            <div key={p.id} className="flex items-start justify-between gap-2 rounded bg-stone-950 p-2">
+              <div>
+                <strong className="text-stone-100">{p.title}</strong> <span className="text-stone-500">Ch {p.planted_chapter}</span>
+                {p.promise_text && <div className="text-stone-400">{p.promise_text}</div>}
+              </div>
+              <div className="flex items-center gap-1.5">
+                <select
+                  className="rounded bg-stone-900 px-1.5 py-0.5 text-[10px] text-stone-300"
+                  value={p.status}
+                  onChange={(e) => onSave({ ...plot, promises: plot.promises.map((x) => (x.id === p.id ? { ...x, status: e.target.value } : x)) })}
+                >
+                  <option value="promised">promised</option>
+                  <option value="progressing">progressing</option>
+                  <option value="paid">paid</option>
+                  <option value="overdue">overdue</option>
+                </select>
+                <button aria-label={`Delete promise ${p.title}`} className="text-stone-500 hover:text-red-400" onClick={() => onSave({ ...plot, promises: plot.promises.filter((x) => x.id !== p.id) })}>
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Try/Fail Cycles */}
+      <div className="card space-y-2.5">
+        <div className="text-sm font-semibold text-stone-100">Try / Fail Cycles ({plot.try_fail_cycles.length})</div>
+        <div className="flex flex-wrap gap-2">
+          <input className="input flex-1" placeholder="Goal attempted..." value={tfGoal} onChange={(e) => setTfGoal(e.target.value)} />
+          <input type="number" className="input w-20" title="Chapter #" value={tfCh} onChange={(e) => setTfCh(Number(e.target.value))} />
+          <select className="input w-28" value={tfOutcome} onChange={(e) => setTfOutcome(e.target.value)}>
+            <option value="no_and">No, and</option>
+            <option value="yes_but">Yes, but</option>
+            <option value="yes">Yes</option>
+            <option value="no">No</option>
+          </select>
+          <button
+            className="btn-secondary shrink-0"
+            onClick={() => {
+              if (!tfGoal.trim()) return;
+              onSave({ ...plot, try_fail_cycles: [...plot.try_fail_cycles, { id: rid("tfc"), goal: tfGoal.trim(), chapter_number: tfCh, outcome: tfOutcome, notes: "" }] });
+              setTfGoal("");
+            }}
+          >Add</button>
+        </div>
+        <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+          {plot.try_fail_cycles.map((tf) => (
+            <div key={tf.id} className="flex items-center justify-between rounded bg-stone-950 p-2">
+              <div>
+                <span className="badge bg-stone-800 text-amber-300 mr-1.5">Ch {tf.chapter_number}</span>
+                <strong className="text-stone-200">{tf.goal}</strong>
+                <span className="ml-2 text-stone-400">→ {tf.outcome.replace("_", ", ")}</span>
+              </div>
+              <button aria-label="Delete try/fail cycle" className="text-stone-500 hover:text-red-400" onClick={() => onSave({ ...plot, try_fail_cycles: plot.try_fail_cycles.filter((x) => x.id !== tf.id) })}>
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
             </div>
           ))}
         </div>
@@ -931,10 +1300,37 @@ function PlotPanel({ plot, onSave }: { plot: PlotData; onSave: (x: PlotData) => 
 }
 
 /* ---------------- Timeline ---------------- */
-function TimelinePanel({ timeline, issues, onSave }: { timeline: TimelineData; issues: string[]; onSave: (x: TimelineData) => void }) {
+function TimelinePanel({
+  timeline,
+  characters,
+  locations,
+  issues,
+  onSave,
+}: {
+  timeline: TimelineData;
+  characters: Character[];
+  locations: WorldData["locations"];
+  issues: string[];
+  onSave: (x: TimelineData) => void;
+}) {
   const [title, setTitle] = useState("");
   const [day, setDay] = useState(0);
   const [chNum, setChNum] = useState(1);
+  const [swimlane, setSwimlane] = useState("main");
+  const [locId, setLocId] = useState("");
+  const [isFlashback, setIsFlashback] = useState(false);
+  const [evCharIds, setEvCharIds] = useState<string[]>([]);
+
+  const [edgeFrom, setEdgeFrom] = useState("");
+  const [edgeTo, setEdgeTo] = useState("");
+  const [edgeRel, setEdgeRel] = useState<"causes" | "requires" | "blocks" | "deadline">("causes");
+
+  const [showCal, setShowCal] = useState(false);
+  const [calDraft, setCalDraft] = useState(timeline.calendar);
+
+  const toggleEvChar = (cid: string) =>
+    setEvCharIds((prev) => (prev.includes(cid) ? prev.filter((id) => id !== cid) : [...prev, cid]));
+
   return (
     <div className="space-y-3 text-xs">
       {issues.length > 0 && (
@@ -942,42 +1338,153 @@ function TimelinePanel({ timeline, issues, onSave }: { timeline: TimelineData; i
           {issues.map((iss, idx) => <div key={idx}>• {iss}</div>)}
         </div>
       )}
+
+      {/* Calendar Settings */}
       <div className="card space-y-2">
-        <div className="font-semibold text-stone-200">Calendar: {timeline.calendar.name} ({timeline.calendar.era_label})</div>
-        <div className="flex flex-wrap gap-2">
-          <input className="input flex-1" placeholder="New timeline event..." value={title} onChange={(e) => setTitle(e.target.value)} />
-          <input type="number" className="input w-24" placeholder="Story day" value={day} onChange={(e) => setDay(Number(e.target.value))} />
-          <input type="number" className="input w-20" placeholder="Ch #" value={chNum} onChange={(e) => setChNum(Number(e.target.value))} />
+        <div className="flex items-center justify-between">
+          <div className="font-semibold text-stone-200">
+            Calendar: {timeline.calendar.name} ({timeline.calendar.era_label}, {timeline.calendar.days_per_year}d/yr)
+          </div>
+          <button className="btn-ghost text-[11px]" onClick={() => { setCalDraft(timeline.calendar); setShowCal((v) => !v); }}>
+            {showCal ? "Close" : "Configure Calendar"}
+          </button>
+        </div>
+        {showCal && (
+          <div className="grid grid-cols-1 gap-2 border-t border-stone-800 pt-2 sm:grid-cols-5">
+            <input className="input" placeholder="Calendar name" value={calDraft.name} onChange={(e) => setCalDraft({ ...calDraft, name: e.target.value })} />
+            <input className="input" placeholder="Era label" value={calDraft.era_label} onChange={(e) => setCalDraft({ ...calDraft, era_label: e.target.value })} />
+            <input type="number" className="input" placeholder="Days/year" value={calDraft.days_per_year} onChange={(e) => setCalDraft({ ...calDraft, days_per_year: Number(e.target.value) })} />
+            <input className="input" placeholder="Countdown label" value={calDraft.countdown_label} onChange={(e) => setCalDraft({ ...calDraft, countdown_label: e.target.value })} />
+            <button className="btn-primary justify-center" onClick={() => { onSave({ ...timeline, calendar: calDraft }); setShowCal(false); }}>Save</button>
+          </div>
+        )}
+      </div>
+
+      {/* Add Event */}
+      <div className="card space-y-2">
+        <div className="font-semibold text-stone-200">Add Timeline Event</div>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-6">
+          <input className="input col-span-2" placeholder="New timeline event..." value={title} onChange={(e) => setTitle(e.target.value)} />
+          <input type="number" step="0.5" className="input" placeholder="Story day" value={day} onChange={(e) => setDay(Number(e.target.value))} />
+          <input type="number" className="input" placeholder="Ch #" value={chNum} onChange={(e) => setChNum(Number(e.target.value))} />
+          <input className="input" placeholder="Swimlane" value={swimlane} onChange={(e) => setSwimlane(e.target.value)} />
+          <select className="input" value={locId} onChange={(e) => setLocId(e.target.value)}>
+            <option value="">Location...</option>
+            {locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+          </select>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-1.5 text-stone-300">
+            <input type="checkbox" checked={isFlashback} onChange={(e) => setIsFlashback(e.target.checked)} />
+            Flashback
+          </label>
+          {characters.map((c) => {
+            const active = evCharIds.includes(c.id);
+            return (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => toggleEvChar(c.id)}
+                className={`badge cursor-pointer ${active ? "bg-amber-600/20 text-amber-400" : "bg-stone-800 text-stone-400"}`}
+              >
+                {c.name}
+              </button>
+            );
+          })}
           <button
-            className="btn-primary"
+            className="btn-primary ml-auto"
             onClick={() => {
               if (!title.trim()) return;
               onSave({
                 ...timeline,
                 events: [
                   ...timeline.events,
-                  { id: rid("ev"), title: title.trim(), description: "", story_day: day, story_hour: 0, era: timeline.calendar.era_label, release_order: timeline.events.length + 1, chapter_number: chNum, swimlane: "main", character_ids: [], is_flashback: false },
+                  {
+                    id: rid("ev"),
+                    title: title.trim(),
+                    description: "",
+                    story_day: day,
+                    story_hour: 0,
+                    era: timeline.calendar.era_label,
+                    release_order: timeline.events.length + 1,
+                    chapter_number: chNum,
+                    swimlane: swimlane.trim() || "main",
+                    character_ids: evCharIds,
+                    location_id: locId || null,
+                    is_flashback: isFlashback,
+                  },
                 ],
               });
               setTitle("");
+              setEvCharIds([]);
             }}
           >Add Event</button>
         </div>
       </div>
+
+      {/* Events List */}
       <div className="space-y-1.5">
-        {[...timeline.events].sort((a, b) => a.story_day - b.story_day).map((ev) => (
-          <div key={ev.id} className="card flex items-center justify-between py-2.5">
-            <div>
-              <strong className="text-stone-100">{ev.title}</strong>
-              <span className="ml-2 badge bg-stone-800 text-amber-300">Day {ev.story_day} · Ch {ev.chapter_number ?? "-"}</span>
-              <span className="ml-1 badge bg-stone-800 text-stone-400">{ev.swimlane}</span>
-              {ev.description && <div className="text-stone-400 mt-0.5">{ev.description}</div>}
+        {[...timeline.events].sort((a, b) => a.story_day - b.story_day).map((ev) => {
+          const locName = locations.find((l) => l.id === ev.location_id)?.name;
+          return (
+            <div key={ev.id} className="card flex items-center justify-between py-2.5">
+              <div>
+                <strong className="text-stone-100">{ev.title}</strong>
+                <span className="ml-2 badge bg-stone-800 text-amber-300">Day {ev.story_day} · Ch {ev.chapter_number ?? "-"}</span>
+                <span className="ml-1 badge bg-stone-800 text-stone-400">{ev.swimlane}</span>
+                {ev.is_flashback && <span className="ml-1 badge bg-blue-950 text-blue-300">flashback</span>}
+                {locName && <span className="ml-1 text-stone-500">@ {locName}</span>}
+                {ev.description && <div className="text-stone-400 mt-0.5">{ev.description}</div>}
+              </div>
+              <button aria-label={`Delete timeline event ${ev.title}`} className="btn-ghost p-2 text-stone-500 hover:text-red-400" onClick={() => onSave({ ...timeline, events: timeline.events.filter((x) => x.id !== ev.id) })}>
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
             </div>
-            <button aria-label={`Delete timeline event ${ev.title}`} className="btn-ghost p-2 text-stone-500 hover:text-red-400" onClick={() => onSave({ ...timeline, events: timeline.events.filter((x) => x.id !== ev.id) })}>
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        ))}
+          );
+        })}
+      </div>
+
+      {/* Causal Edges */}
+      <div className="card space-y-2">
+        <div className="font-semibold text-stone-200">Causal DAG Edges ({timeline.causal_edges.length})</div>
+        <div className="flex flex-wrap gap-2">
+          <select className="input flex-1" value={edgeFrom} onChange={(e) => setEdgeFrom(e.target.value)}>
+            <option value="">From event...</option>
+            {timeline.events.map((ev) => <option key={ev.id} value={ev.id}>{ev.title} (D{ev.story_day})</option>)}
+          </select>
+          <select className="input w-28" value={edgeRel} onChange={(e) => setEdgeRel(e.target.value as typeof edgeRel)}>
+            <option value="causes">causes</option>
+            <option value="requires">requires</option>
+            <option value="blocks">blocks</option>
+            <option value="deadline">deadline</option>
+          </select>
+          <select className="input flex-1" value={edgeTo} onChange={(e) => setEdgeTo(e.target.value)}>
+            <option value="">To event...</option>
+            {timeline.events.map((ev) => <option key={ev.id} value={ev.id}>{ev.title} (D{ev.story_day})</option>)}
+          </select>
+          <button
+            className="btn-secondary shrink-0"
+            onClick={() => {
+              if (!edgeFrom || !edgeTo || edgeFrom === edgeTo) return;
+              onSave({
+                ...timeline,
+                causal_edges: [...timeline.causal_edges, { id: rid("csl"), from_event_id: edgeFrom, to_event_id: edgeTo, relation: edgeRel, notes: "" }],
+              });
+            }}
+          >Link</button>
+        </div>
+        {timeline.causal_edges.map((ce) => {
+          const fromT = timeline.events.find((e) => e.id === ce.from_event_id)?.title || ce.from_event_id;
+          const toT = timeline.events.find((e) => e.id === ce.to_event_id)?.title || ce.to_event_id;
+          return (
+            <div key={ce.id} className="flex items-center justify-between rounded bg-stone-950 px-2.5 py-1.5">
+              <span><strong>{fromT}</strong> <span className="badge bg-stone-800 text-amber-300 mx-1">{ce.relation}</span> <strong>{toT}</strong></span>
+              <button aria-label="Delete causal edge" className="text-stone-500 hover:text-red-400" onClick={() => onSave({ ...timeline, causal_edges: timeline.causal_edges.filter((x) => x.id !== ce.id) })}>
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          );
+        })}
       </div>
     </div>
   );

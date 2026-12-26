@@ -46,6 +46,7 @@ def export_json_bundle(store: NovelFileStore) -> str:
         "storyboard": sb.model_dump(mode="json"),
         "chapters_prose": {ch.id: store.load_chapter_prose(ch.id) for ch in sb.chapters},
         "characters": [c.model_dump(mode="json") for c in store.load_characters()],
+        "npc_groups": [g.model_dump(mode="json") for g in store.load_npc_groups()],
         "progress_deltas": [d.model_dump(mode="json") for d in store.load_progress_deltas()],
         "power_systems": [s.model_dump(mode="json") for s in store.load_power_systems()],
         "world": store.load_world().model_dump(mode="json"),
@@ -55,6 +56,8 @@ def export_json_bundle(store: NovelFileStore) -> str:
         "style_sheet": store.load_style_sheet().model_dump(mode="json"),
         "release": store.load_release_config().model_dump(mode="json"),
         "notes": [n.model_dump(mode="json") for n in store.load_notes()],
+        "review_pins": [p.model_dump(mode="json") for p in store.load_review_pins()],
+        "dpo_pairs": [p.model_dump(mode="json") for p in store.load_dpo_pairs()],
     }
     return json.dumps(bundle, indent=2, ensure_ascii=False)
 

@@ -4,7 +4,7 @@ from typing import Any
 
 import httpx
 
-from app.ai.cost import make_spend_record
+from app.ai.cost import estimate_run_cost, make_spend_record
 from app.config import load_settings, save_settings
 from app.engines.context_compiler import estimate_tokens
 from app.models.schemas import AppSettings, ProviderConfig
@@ -274,6 +274,18 @@ async def generate_with_role(
     provider = cfg.providers.get(routing.provider_id)
     if not provider:
         raise AIProviderError(f"Unknown provider '{routing.provider_id}' for role '{role}'.")
+
+    est = estimate_run_cost(
+        cfg,
+        role=role,
+        prompt_text=user_prompt,
+        cached_prefix_text=system_prompt[: cached_tokens * 4] if cached_tokens > 0 else "",
+        chapter_id=chapter_id,
+        novel_id=novel_id,
+        estimated_output_tokens=min(routing.max_tokens, 1200),
+    )
+    if provider.id != "ollama" and not est.within_caps:
+        raise AIProviderError(est.cap_warning or "Spend cap exceeded.")
 
     text, in_tok, out_tok = await _call_provider(
         provider=provider,

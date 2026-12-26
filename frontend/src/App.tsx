@@ -15,6 +15,7 @@ import {
   Moon,
   Menu,
   X,
+  Trash2,
 } from "lucide-react";
 import { api } from "./lib/api";
 import { NovelSummary, Storyboard } from "./lib/types";
@@ -44,6 +45,7 @@ export default function App() {
   const [activeChapterId, setActiveChapterId] = useState<string | null>(null);
   const [view, setView] = useState<ViewKey>("storyboard");
   const [showOpenModal, setShowOpenModal] = useState(false);
+  const [confirmRemoveNovel, setConfirmRemoveNovel] = useState(false);
   const [openFolderPath, setOpenFolderPath] = useState("");
   const [openFolderError, setOpenFolderError] = useState("");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -218,6 +220,15 @@ export default function App() {
               <FolderOpen className="h-3.5 w-3.5" /> Open
             </button>
           </div>
+          {activeNovel && (
+            <button
+              type="button"
+              className="flex w-full items-center justify-center gap-1 rounded px-2 py-1 text-[10px] text-stone-500 transition-colors hover:bg-stone-800/70 hover:text-red-300"
+              onClick={() => setConfirmRemoveNovel(true)}
+            >
+              <Trash2 className="h-3 w-3" /> Unregister from list (keeps files)
+            </button>
+          )}
           {activeNovel && (
             <div className="relative">
               <label className="sr-only" htmlFor="canon-search-input">Search canon</label>
@@ -421,6 +432,49 @@ export default function App() {
                 }}
               >
                 Open Novel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Unregister Novel Confirmation Modal */}
+      {confirmRemoveNovel && activeNovel && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setConfirmRemoveNovel(false)}
+          onKeyDown={(e) => e.key === "Escape" && setConfirmRemoveNovel(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="unregister-novel-title"
+            className="w-full max-w-md space-y-3 rounded-xl border border-stone-700 bg-stone-900 p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 id="unregister-novel-title" className="text-lg font-semibold text-stone-100">
+              Unregister &ldquo;{activeNovel.metadata.title}&rdquo;?
+            </h3>
+            <p className="text-xs text-stone-400">
+              This only removes the novel from Tolstoy&apos;s workspace list. Your folder and all files at{" "}
+              <span className="font-mono text-stone-300">{activeNovel.path}</span> stay untouched on disk.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button className="btn-ghost" onClick={() => setConfirmRemoveNovel(false)}>
+                Cancel
+              </button>
+              <button
+                className="btn-danger"
+                onClick={async () => {
+                  const removedId = activeNovel.id;
+                  await api.delete(`/novels/${removedId}`);
+                  setConfirmRemoveNovel(false);
+                  const nextList = await api.get<NovelSummary[]>("/novels");
+                  setNovels(nextList);
+                  setActiveNovelId(nextList[0]?.id || null);
+                }}
+              >
+                Unregister
               </button>
             </div>
           </div>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { GitBranch, GitCommit, GitMerge, RotateCcw, Plus } from "lucide-react";
+import { GitBranch, GitCommit, GitMerge, RotateCcw, Plus, Cloud } from "lucide-react";
 import { api } from "../lib/api";
 
 interface GitLogEntry {
@@ -13,6 +13,9 @@ interface GitLogEntry {
 export function GitView({ novelId }: { novelId: string }) {
   const [branch, setBranch] = useState("main");
   const [dirty, setDirty] = useState(false);
+  const [remotes, setRemotes] = useState<string[]>([]);
+  const [remoteName, setRemoteName] = useState("origin");
+  const [remoteUrl, setRemoteUrl] = useState("");
   const [branches, setBranches] = useState<{ name: string; current: boolean }[]>([]);
   const [log, setLog] = useState<GitLogEntry[]>([]);
   const [newBranch, setNewBranch] = useState("");
@@ -22,12 +25,13 @@ export function GitView({ novelId }: { novelId: string }) {
 
   const load = useCallback(async () => {
     const res = await api.get<{
-      status: { branch: string; dirty: boolean };
+      status: { branch: string; dirty: boolean; remotes?: string[] };
       branches: { name: string; current: boolean }[];
       log: GitLogEntry[];
     }>(`/novels/${novelId}/git/status`);
     setBranch(res.status.branch);
     setDirty(res.status.dirty);
+    setRemotes(res.status.remotes || []);
     setBranches(res.branches);
     setLog(res.log);
   }, [novelId]);
@@ -72,6 +76,17 @@ export function GitView({ novelId }: { novelId: string }) {
   const handleRollback = async (hash: string) => {
     const res = await api.post<{ ok: boolean }>(`/novels/${novelId}/git/rollback`, { commit_hash: hash });
     setMsg(res.ok ? `Rolled back to ${hash} (non-destructive commit).` : "Rollback failed");
+    await load();
+  };
+
+  const handleAddRemote = async () => {
+    if (!remoteUrl.trim()) return;
+    const res = await api.post<{ ok: boolean; error?: string; remote?: string; url?: string }>(
+      `/novels/${novelId}/git/remote`,
+      { name: remoteName.trim() || "origin", url: remoteUrl.trim() }
+    );
+    setMsg(res.ok ? `Remote '${res.remote}' set to ${res.url}.` : res.error || "Failed to configure remote");
+    if (res.ok) setRemoteUrl("");
     await load();
   };
 
@@ -150,6 +165,40 @@ export function GitView({ novelId }: { novelId: string }) {
           <button className="btn-ghost text-xs" onClick={() => showDiff()}>
             View Working Tree Diff
           </button>
+
+          <div className="space-y-2 border-t border-stone-800 pt-3">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-stone-200">
+              <Cloud className="h-3.5 w-3.5 text-amber-400" /> Backup Remote Repository
+            </div>
+            {remotes.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {remotes.map((r) => (
+                  <span key={r} className="badge bg-stone-800 text-emerald-300">
+                    {r}
+                  </span>
+                ))}
+              </div>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <input
+                className="input w-24 text-xs"
+                placeholder="origin"
+                value={remoteName}
+                onChange={(e) => setRemoteName(e.target.value)}
+                aria-label="Remote name"
+              />
+              <input
+                className="input flex-1 text-xs"
+                placeholder="https://github.com/user/my-novel.git"
+                value={remoteUrl}
+                onChange={(e) => setRemoteUrl(e.target.value)}
+                aria-label="Remote repository URL"
+              />
+              <button className="btn-secondary shrink-0 text-xs" onClick={handleAddRemote}>
+                Save Remote
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 

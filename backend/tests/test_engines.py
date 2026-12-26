@@ -215,7 +215,8 @@ def test_timeline_math_and_cycle_detection(tmp_path: Path):
     assert any("travel" in s.lower() for s in issues)
 
 
-def test_git_snapshots_index_and_exports(tmp_path: Path):
+def test_git_snapshots_index_and_exports(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("TOLSTOY_HOME", str(tmp_path / "tolstoy_home"))
     store = _make_novel(tmp_path)
     git = NovelGitRepo(store.root)
     git.ensure_initialized()
