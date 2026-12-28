@@ -50,8 +50,24 @@ def load_settings() -> AppSettings:
     for role, default_route in default_role_routing().items():
         if role not in settings.routing:
             settings.routing[role] = default_route
+    _replace_retired_models(settings)
     _apply_env_overrides(settings)
     return settings
+
+
+# Old defaults that new users can no longer call, saved into config.json by earlier versions.
+RETIRED_MODELS = {
+    "claude-sonnet-4-20250514": "claude-sonnet-5-5",
+    "claude-3-7-sonnet-latest": "claude-sonnet-5-5",
+    "claude-3-5-haiku-latest": "claude-haiku-5-5",
+}
+
+
+def _replace_retired_models(settings: AppSettings) -> None:
+    for prov in settings.providers.values():
+        prov.default_model = RETIRED_MODELS.get(prov.default_model, prov.default_model)
+    for route in settings.routing.values():
+        route.model = RETIRED_MODELS.get(route.model, route.model)
 
 
 def save_settings(settings: AppSettings) -> AppSettings:
@@ -59,6 +75,11 @@ def save_settings(settings: AppSettings) -> AppSettings:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".json.tmp")
     data = settings.model_dump(mode="json")
+    # An address that came from the environment stays out of the file, so that
+    # changing the variable later still takes effect.
+    ollama = data.get("providers", {}).get("ollama")
+    if ollama and ollama.get("base_url") == os.environ.get("TOLSTOY_OLLAMA_URL"):
+        ollama["base_url"] = default_providers()["ollama"].base_url
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
         f.flush()
@@ -77,9 +98,25 @@ def _apply_env_overrides(settings: AppSettings) -> None:
         "together": "TOGETHER_API_KEY",
         "opencode_go": "OPENCODE_API_KEY",
     }
+    # Docker and remote setups can point the local provider somewhere else.
+    ollama_url = os.environ.get("TOLSTOY_OLLAMA_URL")
+    ollama = settings.providers.get("ollama")
+    if ollama_url and ollama and ollama.base_url == default_providers()["ollama"].base_url:
+        ollama.base_url = ollama_url
+
+    defaults = default_providers()
     for provider_id, env_var in env_map.items():
         env_key = os.environ.get(env_var)
-        if env_key and provider_id in settings.providers and not settings.providers[provider_id].api_key:
+        prov = settings.providers.get(provider_id)
+        default = defaults.get(provider_id)
+        # An environment key is only for the provider's own address, never a custom one.
+        if (
+            env_key
+            and prov
+            and default
+            and not prov.api_key
+            and prov.base_url.rstrip("/") == default.base_url.rstrip("/")
+        ):
             settings.providers[provider_id].api_key = env_key
             settings.providers[provider_id].enabled = True
 

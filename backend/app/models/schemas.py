@@ -673,14 +673,14 @@ def default_providers() -> dict[str, ProviderConfig]:
             name="Anthropic Claude",
             kind="anthropic",
             base_url="https://api.anthropic.com",
-            default_model="claude-sonnet-4-20250514",
+            default_model="claude-sonnet-5-5",
         ),
         "gemini": ProviderConfig(
             id="gemini",
             name="Google Gemini",
             kind="gemini",
             base_url="https://generativelanguage.googleapis.com/v1beta",
-            default_model="gemini-2.5-flash",
+            default_model="gemini-3.8-flash",
         ),
         "openrouter": ProviderConfig(
             id="openrouter",

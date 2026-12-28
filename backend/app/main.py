@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -14,6 +16,16 @@ app = FastAPI(
     description="Open-source, provider-agnostic, local-first web novel writing app",
     version="0.1.0",
 )
+
+# The API has no login, so only answer requests addressed to this machine. This stops a
+# web page from reaching it through DNS rebinding. To serve a LAN or Tailscale name, set
+# TOLSTOY_ALLOWED_HOSTS="localhost,127.0.0.1,my-host" (and put your own auth in front).
+ALLOWED_HOSTS = [
+    h.strip()
+    for h in os.environ.get("TOLSTOY_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
+    if h.strip()
+]
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
 
 app.add_middleware(
     CORSMiddleware,
@@ -33,7 +45,8 @@ if FRONTEND_DIST.exists():
 
     @app.get("/{full_path:path}")
     async def serve_spa(full_path: str):
-        candidate = FRONTEND_DIST / full_path
-        if full_path and candidate.is_file():
+        candidate = (FRONTEND_DIST / full_path).resolve()
+        # Never serve anything outside the build folder (e.g. "..%2F" sequences).
+        if full_path and candidate.is_relative_to(FRONTEND_DIST) and candidate.is_file():
             return FileResponse(str(candidate))
         return FileResponse(str(FRONTEND_DIST / "index.html"))

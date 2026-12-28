@@ -1,32 +1,59 @@
 # Tolstoy
 
-**Tolstoy** is an open-source, provider-agnostic, local-first, ultra-low-cost web application for writing serialized web novels (and later traditional novels and other formats).
+**Tolstoy** is an open-source, local-first web app for writing serial fiction with AI. You direct, the AI drafts, and plain code checks each chapter against what has already happened in your story.
 
-- **AI is the primary writer; the human is the Director / Editor-in-Chief.**
-- **Constrain the AI, free the human:** zero mandatory forms, human edits are always supreme canon.
-- **Auto-configured by AI:** pitch your story in plain language, answer a few clarifying questions, and let Tolstoy build the Storyboard, Character DB, World, Power Systems, Plot, Timeline, Style Sheet, and Regression Tests automatically.
-- **Dynamic active systems + zero-token deterministic checks:** triggered Lorebook context, Story Regression Tests with auto-repair, Structural AI-Tell Detector, and dual-axis causal Timeline math.
-- **Per-novel internal Git version control:** every novel folder is its own Git repo with automatic semantic commits, visual diffs, What-If branches, and one-click rollback.
-- **Provider-agnostic & cheap by design:** OpenAI, Anthropic, Gemini, OpenRouter, Fireworks, Together, Ollama / LM Studio, or any OpenAI-compatible endpoint.
+It is new and rough. Keep your own copy of anything you care about.
 
-See [plan.md](./plan.md) for the full architecture and phased implementation plan.
+## What it does
 
-## Quick Start
+- **AI drafts, you direct.** Your edits are the canon.
+- **Continuity checks without tokens:** who is alive, skills used before they are learned, impossible travel, inventory and more.
+- **Story bible:** characters, world, power systems, plot and timeline in plain `.json` and `.md` files.
+- **History per novel:** each novel is its own git repository, with diffs, branches and rollback.
+- **Your choice of model:** Ollama (local), OpenAI, Anthropic, Gemini, OpenRouter, Fireworks, Together, LM Studio or any OpenAI-compatible endpoint.
+- **Export:** Markdown, TXT, HTML, EPUB, JSON.
+
+## Requirements
+
+- Linux or macOS. The scripts do not support native Windows. Docker may work there; it has not been tested.
+- Python 3.12 or newer, [uv](https://docs.astral.sh/uv/), Node.js 18 or newer, git.
+- A model. The default is local: install [Ollama](https://ollama.com), then `ollama pull llama3.1:8b`. Or add a cloud API key in **AI & Settings** and pick it for every role.
+
+## Quick start
 
 ```bash
-./setup.sh    # Provisions Python backend (uv) & builds React frontend
-./tolstoy     # Launches Tolstoy at http://localhost:8000
+git clone https://github.com/Ruthvik-Anne/Tolstoy.git
+cd Tolstoy
+./setup.sh    # installs the backend and builds the frontend
+./tolstoy     # http://localhost:8000
 ```
 
-Run backend tests:
+### Docker
+
 ```bash
-cd backend && .venv/bin/pytest
+docker compose up --build
 ```
+
+This uses the Ollama running on your machine. On Linux, Ollama only listens on localhost by default, so use the bundled one instead:
+
+```bash
+TOLSTOY_OLLAMA_URL=http://ollama:11434 docker compose --profile ollama up --build -d
+docker compose exec ollama ollama pull llama3.1:8b
+```
+
+## Security
+
+There is **no login**. Tolstoy listens on localhost and refuses requests for other host names. To reach it over a LAN or Tailscale, set `TOLSTOY_ALLOWED_HOSTS` and put authentication in front of it. Anyone who can reach the app can read your novels and spend your API credit.
+
+## Development
+
+```bash
+(cd backend && .venv/bin/pytest)
+(cd frontend && npm run dev)
+```
+
+See [plan.md](./plan.md) for the design.
 
 ## License
 
-Tolstoy is **dual-licensed**:
-- Open source under **GNU AGPL-3.0** — see [LICENSE](./LICENSE).
-- Separate **Commercial License** available for proprietary/closed-source use — see [COMMERCIAL.md](./COMMERCIAL.md).
-
-Manuscripts and story data created *with* Tolstoy belong solely to you.
+Dual-licensed: **GNU AGPL-3.0** ([LICENSE](./LICENSE)), or a separate [commercial license](./COMMERCIAL.md). Stories you write with Tolstoy are yours.

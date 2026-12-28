@@ -23,7 +23,13 @@ from app.ai.agents.prompts import (
     run_subtext_primer,
 )
 from app.ai.cost import estimate_run_cost, summarize_spend
-from app.ai.router import AIProviderError, detect_ollama, list_provider_models, test_provider_connection
+from app.ai.router import (
+    AIProviderError,
+    _normalize_base_url,
+    detect_ollama,
+    list_provider_models,
+    test_provider_connection,
+)
 from app.config import get_default_novels_dir, load_settings, mask_settings, save_settings
 from app.engines.ai_tell_linter import detect_ai_tells
 from app.engines.context_compiler import compile_context
@@ -160,6 +166,10 @@ async def update_settings(payload: SettingsPatch) -> dict[str, Any]:
             existing = cfg.providers.get(pid)
             new_key = pdata.get("api_key")
             if existing:
+                new_url = pdata.get("base_url")
+                if new_url is not None and not same_base_url(new_url, existing.base_url, existing.kind):
+                    # A saved key belongs to the address it was saved for.
+                    existing.api_key = ""
                 if new_key:
                     existing.api_key = new_key
                 for k in ("name", "kind", "base_url", "default_model", "enabled"):
@@ -193,17 +203,29 @@ class TestProviderBody(BaseModel):
     base_url: str | None = None
 
 
+def same_base_url(a: str, b: str, kind: str) -> bool:
+    """True when both spellings send requests to the same place."""
+    return _normalize_base_url(a, kind) == _normalize_base_url(b, kind)
+
+
+def _probe_provider(prov: ProviderConfig, body: TestProviderBody) -> ProviderConfig:
+    """A copy of the provider to try. The saved key is never sent to a different address."""
+    probe = ProviderConfig(**prov.model_dump())
+    if body.base_url and not same_base_url(body.base_url, prov.base_url, prov.kind):
+        probe.base_url = body.base_url
+        probe.api_key = ""
+    if body.api_key:
+        probe.api_key = body.api_key
+    return probe
+
+
 @router.post("/providers/test")
 async def provider_test(body: TestProviderBody) -> dict[str, Any]:
     cfg = load_settings()
     prov = cfg.providers.get(body.provider_id)
     if not prov:
         raise HTTPException(status_code=404, detail="Unknown provider")
-    probe = ProviderConfig(**prov.model_dump())
-    if body.api_key:
-        probe.api_key = body.api_key
-    if body.base_url:
-        probe.base_url = body.base_url
+    probe = _probe_provider(prov, body)
     return await test_provider_connection(probe, model=body.model)
 
 
@@ -213,11 +235,7 @@ async def provider_models(body: TestProviderBody) -> dict[str, Any]:
     prov = cfg.providers.get(body.provider_id)
     if not prov:
         raise HTTPException(status_code=404, detail="Unknown provider")
-    probe = ProviderConfig(**prov.model_dump())
-    if body.api_key:
-        probe.api_key = body.api_key
-    if body.base_url:
-        probe.base_url = body.base_url
+    probe = _probe_provider(prov, body)
     return await list_provider_models(probe)
 
 

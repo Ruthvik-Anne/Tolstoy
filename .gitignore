@@ -28,3 +28,9 @@ screenshots/
 Thumbs.db
 .vscode/
 .idea/
+
+# Local AI agent tooling
+.agent/
+.agents/
+.gemini/
+.opencode/

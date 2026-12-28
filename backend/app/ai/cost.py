@@ -10,8 +10,14 @@ PRICING_PER_1M: dict[str, tuple[float, float]] = {
     "ollama": (0.0, 0.0),
     "gpt-4o-mini": (0.15, 0.60),
     "gpt-4o": (2.50, 10.00),
+    "claude-sonnet-5": (2.00, 10.00),
+    "claude-haiku-5": (0.10, 0.50),
+    "claude-opus-5-5": (4.00, 20.00),
+    "claude-opus": (5.00, 25.00),
+    "claude-fable": (10.00, 50.00),
     "claude-sonnet": (3.00, 15.00),
     "claude-haiku": (0.80, 4.00),
+    "gemini-3.8-flash": (1.50, 7.50),
     "gemini-2.5-flash": (0.15, 0.60),
     "gemini-2.5-pro": (1.25, 10.00),
     "gemini-2.0-flash": (0.10, 0.40),
@@ -55,6 +61,7 @@ def estimate_run_cost(
     chapter_id: str = "",
     novel_id: str = "",
     estimated_output_tokens: int = 1200,
+    worst_case_output_tokens: int | None = None,
 ) -> CostEstimate:
     routing = settings.routing.get(role) or settings.routing["writer"]
     provider_id = routing.provider_id
@@ -62,6 +69,8 @@ def estimate_run_cost(
     if settings.economy_mode and provider_id != "ollama":
         # Economy mode suggests lower-cost defaults when estimating
         estimated_output_tokens = min(estimated_output_tokens, 1000)
+    if worst_case_output_tokens is not None:
+        estimated_output_tokens = worst_case_output_tokens
 
     input_tokens = estimate_tokens(prompt_text) + estimate_tokens(cached_prefix_text)
     cached_tokens = estimate_tokens(cached_prefix_text)
