@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from typing import Any
 
 import httpx
@@ -8,6 +9,7 @@ from app.ai.cost import estimate_run_cost, make_spend_record
 from app.config import load_settings, save_settings
 from app.engines.context_compiler import estimate_tokens
 from app.models.schemas import AppSettings, ProviderConfig
+from app.privacy import telemetry, training
 
 # Spare output budget for models that reason before they answer.
 REASONING_HEADROOM_TOKENS = 8000
@@ -320,6 +322,7 @@ async def generate_with_role(
     if provider.id != "ollama" and not est.within_caps:
         raise AIProviderError(est.cap_warning or "Spend cap exceeded.")
 
+    started = time.monotonic()
     try:
         text, in_tok, out_tok = await _call_provider(
             provider=provider,
@@ -331,6 +334,7 @@ async def generate_with_role(
             session_id=f"tolstoy-{novel_id}" if novel_id else "tolstoy-default",
         )
     except Exception as exc:
+        telemetry.record_ai_call(role, provider.id, started, error=exc)
         if isinstance(exc, httpx.ConnectError):
             hint = (
                 f" Start Ollama and run `ollama pull {routing.model}`,"
@@ -340,6 +344,7 @@ async def generate_with_role(
             )
             raise AIProviderError(f"Could not reach {provider.name} at {provider.base_url}.{hint}") from exc
         raise
+    telemetry.record_ai_call(role, provider.id, started, input_tokens=in_tok, output_tokens=out_tok)
 
     rec = make_spend_record(
         novel_id=novel_id,
@@ -355,6 +360,8 @@ async def generate_with_role(
     if len(cfg.spend_log) > 2000:
         cfg.spend_log = cfg.spend_log[-2000:]
     save_settings(cfg)
+    # Fingerprint every model output so it can never be mistaken for the writer's own text.
+    training.remember_ai_output(text, provider.id, routing.model, provider.base_url, provider.kind)
 
     return {
         "text": text,

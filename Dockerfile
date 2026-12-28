@@ -13,7 +13,7 @@ COPY backend/ backend/
 RUN pip install --no-cache-dir -e ./backend
 COPY plugins/ plugins/
 COPY sample-novel/ sample-novel/
-COPY LICENSE ./
+COPY TERMS.md PRIVACY.md LICENSE ./
 COPY --from=frontend /build/dist frontend/dist
 WORKDIR /app/backend
 EXPOSE 8000

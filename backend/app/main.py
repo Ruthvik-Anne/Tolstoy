@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -9,9 +11,19 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from app.api.privacy_routes import router as privacy_router
 from app.api.routes import router as api_router
+from app.privacy.telemetry import record_app_start
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    record_app_start()  # does nothing unless telemetry was turned on
+    yield
+
 
 app = FastAPI(
+    lifespan=lifespan,
     title="Tolstoy",
     description="Open-source, provider-agnostic, local-first web novel writing app",
     version="0.1.0",
@@ -36,6 +48,7 @@ app.add_middleware(
 )
 
 app.include_router(api_router)
+app.include_router(privacy_router)
 
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 if FRONTEND_DIST.exists():

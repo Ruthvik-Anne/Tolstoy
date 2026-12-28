@@ -45,6 +45,10 @@ docker compose exec ollama ollama pull llama3.1:8b
 
 There is **no login**. Tolstoy listens on localhost and refuses requests for other host names. To reach it over a LAN or Tailscale, set `TOLSTOY_ALLOWED_HOSTS` and put authentication in front of it. Anyone who can reach the app can read your novels and spend your API credit.
 
+## Privacy
+
+Usage events and writing contribution are both optional and off by default. See [PRIVACY.md](./PRIVACY.md) and the draft [TERMS.md](./TERMS.md).
+
 ## Development
 
 ```bash

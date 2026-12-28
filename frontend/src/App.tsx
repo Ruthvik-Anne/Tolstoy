@@ -27,6 +27,8 @@ import { GitView } from "./components/GitView";
 import { SettingsView } from "./components/SettingsView";
 import { PluginsView } from "./components/PluginsView";
 import { NewNovelChat } from "./components/NewNovelChat";
+import { FirstRun } from "./components/privacy/FirstRun";
+import { NovelContribution } from "./components/privacy/NovelContribution";
 
 type ViewKey =
   | "new_chat"
@@ -49,6 +51,7 @@ export default function App() {
   const [openFolderPath, setOpenFolderPath] = useState("");
   const [openFolderError, setOpenFolderError] = useState("");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [privacyVersion, setPrivacyVersion] = useState(0);
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     try {
       return localStorage.getItem("tolstoy_theme") === "dark";
@@ -328,6 +331,13 @@ export default function App() {
 
       {/* Main Content */}
       <main className="flex-1 overflow-y-auto p-6">
+        {activeNovel && view !== "settings" && view !== "new_chat" && (
+          <NovelContribution
+            novelId={activeNovel.id}
+            title={activeNovel.metadata.title}
+            version={privacyVersion}
+          />
+        )}
         {view === "new_chat" ? (
           <NewNovelChat
             onCreated={async (novelId) => {
@@ -386,6 +396,8 @@ export default function App() {
           <GitView novelId={activeNovel.id} />
         )}
       </main>
+
+      <FirstRun onDone={() => setPrivacyVersion((v) => v + 1)} />
 
       {/* Open Existing Folder Modal */}
       {showOpenModal && (
