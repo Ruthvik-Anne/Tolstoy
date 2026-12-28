@@ -23,7 +23,12 @@ from app.ai.agents.prompts import (
     run_subtext_primer,
 )
 from app.ai.cost import estimate_run_cost, summarize_spend
-from app.ai.router import AIProviderError, detect_ollama, list_provider_models, test_provider_connection
+from app.ai.router import (
+    AIProviderError,
+    detect_ollama,
+    list_provider_models,
+    test_provider_connection,
+)
 from app.config import get_default_novels_dir, load_settings, mask_settings, save_settings
 from app.engines.ai_tell_linter import detect_ai_tells
 from app.engines.context_compiler import compile_context

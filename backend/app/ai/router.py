@@ -9,7 +9,6 @@ from app.config import load_settings, save_settings
 from app.engines.context_compiler import estimate_tokens
 from app.models.schemas import AppSettings, ProviderConfig
 
-
 # Spare output budget for models that reason before they answer.
 REASONING_HEADROOM_TOKENS = 8000
 
