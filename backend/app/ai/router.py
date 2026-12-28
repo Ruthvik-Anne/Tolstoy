@@ -12,6 +12,15 @@ from app.models.schemas import AppSettings, ProviderConfig
 # Spare output budget for models that reason before they answer.
 REASONING_HEADROOM_TOKENS = 8000
 
+# Claude models that still accept a temperature and do not think unless asked to.
+CLAUDE_SAMPLING_MODELS = (
+    "claude-haiku-4-5",
+    "claude-sonnet-4-5",
+    "claude-sonnet-4-6",
+    "claude-opus-4-5",
+    "claude-opus-4-6",
+)
+
 
 class AIProviderError(RuntimeError):
     pass
@@ -25,6 +34,13 @@ def _normalize_base_url(base_url: str, kind: str) -> str:
     if kind == "openai" and url and not url.endswith("/v1"):
         url = f"{url}/v1"
     return url
+
+
+def _reasoning_headroom(kind: str, model: str) -> int:
+    """Extra output tokens requested, and billable, on top of the visible reply."""
+    if kind == "gemini" or (kind == "anthropic" and not model.startswith(CLAUDE_SAMPLING_MODELS)):
+        return REASONING_HEADROOM_TOKENS
+    return 0
 
 
 def _extract_http_error(resp: httpx.Response) -> str:
@@ -155,14 +171,16 @@ async def _call_provider(
             "anthropic-version": "2023-06-01",
             "content-type": "application/json",
         }
-        # Current Claude models reject a non-default temperature, and their thinking
-        # counts against max_tokens, so leave room for it on top of the visible reply.
+        # Newer Claude models reject a temperature, and their thinking counts against
+        # max_tokens, so leave room for it on top of the visible reply.
         payload = {
             "model": model,
-            "max_tokens": max_tokens + REASONING_HEADROOM_TOKENS,
+            "max_tokens": max_tokens + _reasoning_headroom("anthropic", model),
             "system": system_prompt,
             "messages": [{"role": "user", "content": user_prompt}],
         }
+        if model.startswith(CLAUDE_SAMPLING_MODELS):
+            payload["temperature"] = min(temperature, 1.0)
         async with httpx.AsyncClient(timeout=timeout) as client:
             resp = await client.post(url, headers=headers, json=payload)
             if resp.status_code >= 400:
@@ -187,7 +205,7 @@ async def _call_provider(
             "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
             "generationConfig": {
                 "temperature": temperature,
-                "maxOutputTokens": max_tokens + REASONING_HEADROOM_TOKENS,
+                "maxOutputTokens": max_tokens + _reasoning_headroom("gemini", model),
             },
         }
         async with httpx.AsyncClient(timeout=timeout) as client:
@@ -203,6 +221,8 @@ async def _call_provider(
             usage = data.get("usageMetadata", {})
             in_tok = int(usage.get("promptTokenCount") or estimate_tokens(system_prompt + user_prompt))
             out_tok = int(usage.get("candidatesTokenCount") or estimate_tokens(text))
+            # Thinking is billed as output but counted separately.
+            out_tok += int(usage.get("thoughtsTokenCount") or 0)
             return text, in_tok, out_tok
 
     # OpenAI & OpenAI-compatible (OpenCode Go, OpenRouter, Fireworks, Together, LM Studio, custom)
@@ -285,6 +305,8 @@ async def generate_with_role(
     if not provider:
         raise AIProviderError(f"Unknown provider '{routing.provider_id}' for role '{role}'.")
 
+    # The cap has to cover everything the request may be billed for.
+    headroom = _reasoning_headroom(provider.kind, routing.model)
     est = estimate_run_cost(
         cfg,
         role=role,
@@ -293,6 +315,7 @@ async def generate_with_role(
         chapter_id=chapter_id,
         novel_id=novel_id,
         estimated_output_tokens=min(routing.max_tokens, 1200),
+        worst_case_output_tokens=routing.max_tokens + headroom if headroom else None,
     )
     if provider.id != "ollama" and not est.within_caps:
         raise AIProviderError(est.cap_warning or "Spend cap exceeded.")

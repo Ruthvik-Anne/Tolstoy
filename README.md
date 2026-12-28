@@ -48,8 +48,8 @@ There is **no login**. Tolstoy listens on localhost and refuses requests for oth
 ## Development
 
 ```bash
-cd backend && .venv/bin/pytest
-cd frontend && npm run dev
+(cd backend && .venv/bin/pytest)
+(cd frontend && npm run dev)
 ```
 
 See [plan.md](./plan.md) for the design.
