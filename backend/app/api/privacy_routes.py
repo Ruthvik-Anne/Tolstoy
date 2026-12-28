@@ -92,11 +92,17 @@ async def program_choose(body: ProgramChoice) -> dict[str, Any]:
 
 def _training_status(novel_id: str) -> dict[str, Any]:
     granted = training.consent(novel_id)
+    current = granted.get("id") if granted else None
     return {
+        "novel_id": novel_id,
+        "paused": training.paused(),
         "enabled": granted is not None and training.joined(),
         "granted_on": granted["granted_on"] if granted else None,
         "statement": training.CONSENT_TEXT,
-        "records": training.records(novel_id),
+        "records": [
+            {**r, "exported": current is not None and r.get("consent") == current}
+            for r in training.records(novel_id)
+        ],
     }
 
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from pathlib import Path
@@ -472,7 +473,7 @@ async def save_chapter_prose(novel_id: str, chapter_id: str, body: SaveProseBody
     previous = store.load_chapter_prose(chapter_id)
     wc = store.save_chapter_prose(chapter_id, body.prose, ch)
     # Only hand-saved prose is ever considered, and only for novels with training consent.
-    training.capture_save(novel_id, chapter_id, previous, body.prose)
+    await asyncio.to_thread(training.capture_save, novel_id, chapter_id, previous, body.prose)
     ch.word_count = wc
     ch.updated_at = utc_now_iso()
 

@@ -345,8 +345,6 @@ async def generate_with_role(
             raise AIProviderError(f"Could not reach {provider.name} at {provider.base_url}.{hint}") from exc
         raise
     telemetry.record_ai_call(role, provider.id, started, input_tokens=in_tok, output_tokens=out_tok)
-    # Fingerprint every model output so it can never be mistaken for the writer's own text.
-    training.remember_ai_output(text, provider.id, routing.model, provider.base_url)
 
     rec = make_spend_record(
         novel_id=novel_id,
@@ -362,6 +360,8 @@ async def generate_with_role(
     if len(cfg.spend_log) > 2000:
         cfg.spend_log = cfg.spend_log[-2000:]
     save_settings(cfg)
+    # Fingerprint every model output so it can never be mistaken for the writer's own text.
+    training.remember_ai_output(text, provider.id, routing.model, provider.base_url, provider.kind)
 
     return {
         "text": text,

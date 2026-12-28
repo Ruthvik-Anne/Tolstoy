@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import { ContributorTerms } from "./ContributorTerms";
 import { ProgramStatus, TELEMETRY_SUMMARY, TelemetryStatus } from "./types";
@@ -13,16 +13,33 @@ export function FirstRun({ onDone }: { onDone: () => void }) {
   const [credit, setCredit] = useState("");
   const [error, setError] = useState("");
 
-  useEffect(() => {
+  const [loadFailed, setLoadFailed] = useState(false);
+
+  const load = useCallback(() => {
+    setLoadFailed(false);
     Promise.all([
       api.get<ProgramStatus>("/privacy/program"),
       api.get<TelemetryStatus>("/privacy/telemetry"),
-    ]).then(([p, t]) => {
-      setProgram(p);
-      setNeeded(!p.answered || !t.asked);
-    });
+    ])
+      .then(([p, t]) => {
+        setProgram(p);
+        setNeeded(!p.answered || !t.asked);
+      })
+      .catch(() => setLoadFailed(true));
   }, []);
 
+  useEffect(load, [load]);
+
+  if (loadFailed) {
+    return (
+      <div role="alert" className="card fixed bottom-4 right-4 z-[60] flex items-center gap-2 text-xs">
+        <span className="text-stone-300">Could not load the privacy choices.</span>
+        <button className="btn-secondary" onClick={load}>
+          Try again
+        </button>
+      </div>
+    );
+  }
   if (!needed || !program) return null;
 
   const save = async () => {

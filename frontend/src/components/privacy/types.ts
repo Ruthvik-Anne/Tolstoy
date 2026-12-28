@@ -22,9 +22,12 @@ export interface TrainingRecord {
   before?: string;
   after?: string;
   saved_on: string;
+  exported: boolean;
 }
 
 export interface TrainingStatus {
+  novel_id: string;
+  paused: boolean;
   enabled: boolean;
   granted_on: string | null;
   statement: string;

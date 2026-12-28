@@ -16,6 +16,7 @@ from __future__ import annotations
 import difflib
 import hashlib
 import json
+import logging
 import os
 import re
 import sqlite3
@@ -25,6 +26,7 @@ from contextlib import closing
 from datetime import date
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from app.config import get_tolstoy_home
 
@@ -56,7 +58,11 @@ SHINGLE_WORDS = 6
 MIN_PARAGRAPH_WORDS = 8
 SIMILAR_ENOUGH = 0.5
 
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "host.docker.internal", "ollama"}
+
 _lock = threading.RLock()
+_log = logging.getLogger(__name__)
+_paused_in_memory = False  # covers the case where not even the marker file can be written
 
 _SECRETS = re.compile(
     r"(sk-[A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z_-]{30,}|gh[pousr]_[A-Za-z0-9]{30,}|hf_[A-Za-z]{30,}"
@@ -113,11 +119,14 @@ def _fingerprints(text: str) -> set[int]:
     return out
 
 
-def source_label(provider_id: str, model: str, base_url: str) -> str:
+def source_label(provider_id: str, model: str, base_url: str, kind: str) -> str:
     """'allowed:<model>' for a local open-license model, otherwise 'barred:<provider>'."""
     name, _, tag = model.lower().partition(":")
-    local = any(h in base_url for h in ("//localhost", "//127.0.0.1", "//host.docker.internal", "//ollama:"))
-    if provider_id == "ollama" and local and name in ALLOWED_LOCAL_FAMILIES and "cloud" not in tag:
+    try:
+        local = urlsplit(base_url.strip()).hostname in LOCAL_HOSTS
+    except ValueError:
+        local = False
+    if provider_id == "ollama" and kind == "ollama" and local and name in ALLOWED_LOCAL_FAMILIES and "cloud" not in tag:
         return f"allowed:{model}"
     return f"barred:{provider_id}"
 
@@ -130,13 +139,26 @@ def _remember(text: str, source: str) -> None:
         con.executemany("INSERT OR IGNORE INTO g VALUES (?, ?)", rows)
 
 
-def remember_ai_output(text: str, provider_id: str, model: str, base_url: str) -> None:
-    """Always on (hashes only, never sent): without it, old drafts would look hand written."""
+def remember_ai_output(text: str, provider_id: str, model: str, base_url: str, kind: str) -> None:
+    """Always on (hashes only, never sent): without it, old drafts would look hand written.
+
+    Never raises: a reply that has been paid for must reach the writer.
+    """
+    global _paused_in_memory
     try:
-        _remember(text, source_label(provider_id, model, base_url))
-    except sqlite3.Error:
+        _remember(text, source_label(provider_id, model, base_url, kind))
+    except (sqlite3.Error, OSError):
         # If a draft cannot be fingerprinted, stop collecting rather than risk mislabelling it.
-        (_dir() / "fingerprints_incomplete").touch()
+        _log.exception("Could not fingerprint a model reply. Writing contribution is paused.")
+        _paused_in_memory = True
+        try:
+            (_dir() / "fingerprints_incomplete").touch()
+        except OSError:
+            _log.exception("Could not write the pause marker.")
+
+
+def paused() -> bool:
+    return _paused_in_memory or (_dir() / "fingerprints_incomplete").exists()
 
 
 def _sources(text: str) -> set[str]:
@@ -152,10 +174,6 @@ def _sources(text: str) -> set[str]:
 
 def _paragraphs(text: str) -> list[str]:
     return [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
-
-
-def _similarity(a: str, b: str) -> float:
-    return difflib.SequenceMatcher(None, _words(a), _words(b), autojunk=False).ratio()
 
 
 def scrub(text: str) -> str:
@@ -219,10 +237,23 @@ def _write_records(novel_id: str, items: list[dict[str, Any]]) -> None:
 
 def grant(novel_id: str, existing_prose: list[str]) -> dict[str, Any]:
     """Store consent and mark everything already written as off limits."""
+    global _paused_in_memory
     with _lock:
+        if paused():
+            # A draft was missed, and it could be in any novel. Every novel has to be included
+            # again, which bars the text it holds by then.
+            for path in _dir().glob("*.consent.json"):
+                path.unlink()
         for prose in existing_prose:
             _remember(prose, "barred:before-consent")
-        data = {"version": CONSENT_VERSION, "granted_on": date.today().isoformat(), "statement": CONSENT_TEXT}
+        (_dir() / "fingerprints_incomplete").unlink(missing_ok=True)
+        _paused_in_memory = False
+        data = {
+            "version": CONSENT_VERSION,
+            "id": uuid.uuid4().hex,
+            "granted_on": date.today().isoformat(),
+            "statement": CONSENT_TEXT,
+        }
         _consent_path(novel_id).write_text(json.dumps(data, indent=2), encoding="utf-8")
     return data
 
@@ -242,13 +273,10 @@ def delete_record(novel_id: str, record_id: str) -> bool:
     return len(kept) != len(items)
 
 
-def _classify(paragraph: str, old: list[str]) -> dict[str, Any] | None:
+def _classify(paragraph: str, previous: str) -> dict[str, Any] | None:
     """Return the record for one newly saved paragraph, or None if it must not be kept."""
     if len(_words(paragraph)) < MIN_PARAGRAPH_WORDS:
         return None
-    previous = max(old, key=lambda p: _similarity(p, paragraph), default="")
-    if previous and _similarity(previous, paragraph) < SIMILAR_ENOUGH:
-        previous = ""
     mine = _sources(paragraph)
     before = _sources(previous) if previous else set()
     if any(s.startswith("barred:") for s in mine | before):
@@ -265,39 +293,70 @@ def _classify(paragraph: str, old: list[str]) -> dict[str, Any] | None:
     return {"type": "written", "text": scrub(paragraph)}
 
 
+def _revised_from(paragraph: str, removed: list[str]) -> str:
+    """The paragraph this one replaced in the same save, or "" if it is new."""
+    words = _words(paragraph)
+    best, score = "", SIMILAR_ENOUGH
+    for old in removed:
+        old_words = _words(old)
+        if old_words and words[: len(old_words)] == old_words:  # the writer carried on typing
+            return old
+        matcher = difflib.SequenceMatcher(None, old_words, words, autojunk=False)
+        # The two quick ratios are cheap upper bounds on the real one.
+        if matcher.real_quick_ratio() < score or matcher.quick_ratio() < score:
+            continue
+        ratio = matcher.ratio()
+        if ratio >= score:
+            best, score = old, ratio
+    return best
+
+
 def capture_save(novel_id: str, chapter_id: str, previous: str, current: str) -> int:
     """Called on a manual save. Returns how many records were added or updated. Never raises."""
     try:
-        if not joined() or consent(novel_id) is None or (_dir() / "fingerprints_incomplete").exists():
+        granted = consent(novel_id)
+        if not joined() or granted is None or paused():
             return 0
-        old = _paragraphs(previous)
-        seen = set(old)
+        old, new = _paragraphs(previous), _paragraphs(current)
+        seen, kept = set(old), set(new)
+        removed = [p for p in old if p not in kept]
         changed = 0
         with _lock:
             items = records(novel_id)
-            for paragraph in _paragraphs(current):
+            for paragraph in new:
                 if paragraph in seen:
                     continue
-                record = _classify(paragraph, old)
+                revised = _revised_from(paragraph, removed)
+                if revised:
+                    removed.remove(revised)
+                record = _classify(paragraph, revised)
                 if record is None:
                     continue
-                text = record.get("after") or record["text"]
-                # Repeated saves while typing replace the earlier version of the same paragraph.
-                for item in items:
-                    earlier = item.get("after") or item.get("text", "")
-                    if item["chapter"] == chapter_id and _similarity(earlier, text) >= 0.8:
-                        if item["type"] == "edit":
-                            record = {**item, "after": text}
-                        items.remove(item)
-                        break
+                # A later save of the same paragraph replaces its earlier record.
+                if revised:
+                    for item in items:
+                        earlier = item.get("after") or item.get("text", "")
+                        same_grant = item.get("consent") == granted.get("id")
+                        if same_grant and item["chapter"] == chapter_id and earlier == scrub(revised):
+                            if item["type"] == "edit":
+                                record = {**item, "after": scrub(paragraph)}
+                            items.remove(item)
+                            break
                 items.append(
-                    {**record, "id": uuid.uuid4().hex, "chapter": chapter_id, "saved_on": date.today().isoformat()}
+                    {
+                        **record,
+                        "id": uuid.uuid4().hex,
+                        "consent": granted.get("id"),
+                        "chapter": chapter_id,
+                        "saved_on": date.today().isoformat(),
+                    }
                 )
                 changed += 1
             if changed:
                 _write_records(novel_id, items)
         return changed
-    except Exception:  # noqa: BLE001 - collection must never break saving a chapter
+    except Exception:  # collection must never break saving a chapter
+        _log.exception("Writing contribution could not record this save.")
         return 0
 
 
@@ -314,5 +373,7 @@ def export_jsonl(novel_id: str) -> str:
         "contributor_code": member.get("contributor_code", ""),
         "credit_name": member.get("credit_name", ""),
     }
-    lines = [header] + [{k: v for k, v in r.items() if k != "chapter"} for r in records(novel_id)]
+    # Records saved under a consent that was later withdrawn stay out of the file.
+    current = [r for r in records(novel_id) if r.get("consent") == granted.get("id")]
+    lines = [header] + [{k: v for k, v in r.items() if k not in ("chapter", "consent")} for r in current]
     return "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in lines)

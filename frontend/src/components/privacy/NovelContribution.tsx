@@ -14,22 +14,23 @@ export function NovelContribution({
   title: string;
   version: number;
 }) {
-  const [show, setShow] = useState(false);
+  // Holding the novel's id, not a flag, means a late reply cannot show under another novel.
+  const [showFor, setShowFor] = useState("");
 
   const refresh = useCallback(async () => {
-    setShow(false);
+    setShowFor("");
     if (novelId === "nvl_sample01" || localStorage.getItem(dismissKey(novelId))) return;
     const program = await api.get<ProgramStatus>("/privacy/program");
     if (!program.joined) return;
     const status = await api.get<TrainingStatus>(`/privacy/training/${novelId}`);
-    setShow(!status.enabled);
+    if (!status.enabled) setShowFor(novelId);
   }, [novelId]);
 
   useEffect(() => {
-    refresh().catch(() => setShow(false));
+    refresh().catch(() => setShowFor(""));
   }, [refresh, version]);
 
-  if (!show) return null;
+  if (showFor !== novelId) return null;
 
   return (
     <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-stone-700 bg-stone-900 px-3 py-2 text-xs text-stone-300">
@@ -41,7 +42,7 @@ export function NovelContribution({
         className="btn-primary text-[11px]"
         onClick={async () => {
           await api.post(`/privacy/training/${novelId}`, { agree: true });
-          setShow(false);
+          setShowFor("");
         }}
       >
         Include
@@ -50,7 +51,7 @@ export function NovelContribution({
         className="btn-secondary text-[11px]"
         onClick={() => {
           localStorage.setItem(dismissKey(novelId), "1");
-          setShow(false);
+          setShowFor("");
         }}
       >
         Not this one

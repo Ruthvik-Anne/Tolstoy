@@ -59,6 +59,7 @@ EVENTS: dict[str, dict[str, Any]] = {
 }
 
 _lock = threading.RLock()
+_sending = threading.Lock()  # one sender at a time, so a batch is never posted twice
 
 
 def _state_path() -> Path:
@@ -122,10 +123,21 @@ def set_enabled(value: bool) -> dict[str, Any]:
             state["sent_seq"] = state.get("seq", 0)
         else:
             # Opting out forgets the identifier, so a later opt-in cannot be linked to it.
+            _strip_ids_from_log()
             for key in ("install_id", "last_active_day", "consented_on", "endpoint"):
                 state.pop(key, None)
         _save(state)
     return status()
+
+
+def _strip_ids_from_log() -> None:
+    events = read_log(MAX_LOG_LINES)
+    if not events:
+        return
+    for event in events:
+        event.pop("install_id", None)
+    lines = [json.dumps(e, separators=(",", ":")) for e in events]
+    log_path().write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def _valid(name: str, props: dict[str, Any]) -> bool:
@@ -256,6 +268,15 @@ def record_app_start() -> None:
 
 def flush() -> int:
     """Send unsent events. Returns how many were accepted by the receiver."""
+    if not _sending.acquire(blocking=False):
+        return 0  # another send is running, and the next event will pick up the rest
+    try:
+        return _send_pending()
+    finally:
+        _sending.release()
+
+
+def _send_pending() -> int:
     with _lock:
         state = _load()
         url = endpoint()

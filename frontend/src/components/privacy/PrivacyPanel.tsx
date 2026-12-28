@@ -151,12 +151,19 @@ export function PrivacyPanel() {
           ))}
         </select>
 
-        {training && (
+        {training && training.novel_id === novelId && (
           <div className="space-y-2">
             <p>
               {training.enabled ? `Included since ${training.granted_on}.` : "Not included."}{" "}
               {training.records.length} record(s) saved.
             </p>
+            {training.paused && (
+              <p className="text-amber-300">
+                Collection is paused because a model reply could not be checked. To resume, press
+                Stop for this novel, then Include this novel. Every other novel has to be included
+                again too.
+              </p>
+            )}
             <div className="flex flex-wrap gap-2">
               {training.enabled ? (
                 <button
@@ -194,7 +201,10 @@ export function PrivacyPanel() {
             <ul className="max-h-60 space-y-1 overflow-y-auto">
               {training.records.map((r) => (
                 <li key={r.id} className="flex gap-2 border-t border-stone-800 pt-1">
-                  <span className="flex-1">{r.after ?? r.text}</span>
+                  <span className="flex-1">
+                    {r.after ?? r.text}
+                    {!r.exported && <em className="ml-1 text-stone-500">(not in the export file)</em>}
+                  </span>
                   <button
                     className="btn-ghost text-[10px]"
                     onClick={async () =>
