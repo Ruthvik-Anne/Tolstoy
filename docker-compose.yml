@@ -1,13 +1,23 @@
 services:
   tolstoy:
-    image: python:3.12-slim
-    working_dir: /app/backend
+    build: .
+    # Localhost only: the API has no login.
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
+    environment:
+      TOLSTOY_OLLAMA_URL: ${TOLSTOY_OLLAMA_URL:-http://host.docker.internal:11434}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
-      - .:/app
       - tolstoy_data:/root/.tolstoy
-    command: sh -c "pip install -e . && uvicorn app.main:app --host 0.0.0.0 --port 8000"
+
+  # Optional bundled Ollama: docker compose --profile ollama up
+  ollama:
+    image: ollama/ollama
+    profiles: [ollama]
+    volumes:
+      - ollama_data:/root/.ollama
 
 volumes:
   tolstoy_data:
+  ollama_data:

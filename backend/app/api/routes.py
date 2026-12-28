@@ -160,6 +160,10 @@ async def update_settings(payload: SettingsPatch) -> dict[str, Any]:
             existing = cfg.providers.get(pid)
             new_key = pdata.get("api_key")
             if existing:
+                new_url = pdata.get("base_url")
+                if new_url is not None and not same_base_url(new_url, existing.base_url):
+                    # A saved key belongs to the address it was saved for.
+                    existing.api_key = ""
                 if new_key:
                     existing.api_key = new_key
                 for k in ("name", "kind", "base_url", "default_model", "enabled"):
@@ -193,17 +197,28 @@ class TestProviderBody(BaseModel):
     base_url: str | None = None
 
 
+def same_base_url(a: str, b: str) -> bool:
+    return a.strip().rstrip("/") == b.strip().rstrip("/")
+
+
+def _probe_provider(prov: ProviderConfig, body: TestProviderBody) -> ProviderConfig:
+    """A copy of the provider to try. The saved key is never sent to a different address."""
+    probe = ProviderConfig(**prov.model_dump())
+    if body.base_url and not same_base_url(body.base_url, prov.base_url):
+        probe.base_url = body.base_url
+        probe.api_key = ""
+    if body.api_key:
+        probe.api_key = body.api_key
+    return probe
+
+
 @router.post("/providers/test")
 async def provider_test(body: TestProviderBody) -> dict[str, Any]:
     cfg = load_settings()
     prov = cfg.providers.get(body.provider_id)
     if not prov:
         raise HTTPException(status_code=404, detail="Unknown provider")
-    probe = ProviderConfig(**prov.model_dump())
-    if body.api_key:
-        probe.api_key = body.api_key
-    if body.base_url:
-        probe.base_url = body.base_url
+    probe = _probe_provider(prov, body)
     return await test_provider_connection(probe, model=body.model)
 
 
@@ -213,11 +228,7 @@ async def provider_models(body: TestProviderBody) -> dict[str, Any]:
     prov = cfg.providers.get(body.provider_id)
     if not prov:
         raise HTTPException(status_code=404, detail="Unknown provider")
-    probe = ProviderConfig(**prov.model_dump())
-    if body.api_key:
-        probe.api_key = body.api_key
-    if body.base_url:
-        probe.base_url = body.base_url
+    probe = _probe_provider(prov, body)
     return await list_provider_models(probe)
 
 

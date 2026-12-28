@@ -10,8 +10,8 @@ Tolstoy is **dual-licensed**:
 
 ## Requesting a Commercial License
 Contact the maintainer with details about your organization and intended use:
-- **Maintainer:** `<YOUR NAME / ORG>`
-- **Email:** `<YOUR EMAIL>`
+- **Maintainer:** [@Ruthvik-Anne](https://github.com/Ruthvik-Anne)
+- **Contact:** open an issue on this repository asking for a private channel.
 
 ## Note on User-Created Novels
 Your manuscripts, Story Bibles, characters, outlines, and generated prose created *with* Tolstoy belong solely to you—this license applies only to the Tolstoy software itself.

@@ -10,6 +10,10 @@ from app.engines.context_compiler import estimate_tokens
 from app.models.schemas import AppSettings, ProviderConfig
 
 
+# Spare output budget for models that reason before they answer.
+REASONING_HEADROOM_TOKENS = 8000
+
+
 class AIProviderError(RuntimeError):
     pass
 
@@ -68,7 +72,7 @@ async def list_provider_models(provider: ProviderConfig) -> dict[str, Any]:
             if not provider.api_key:
                 return {"ok": False, "models": [], "error": f"API key missing for {provider.name}."}
             async with httpx.AsyncClient(timeout=timeout) as client:
-                resp = await client.get(f"{base}/models?key={provider.api_key}")
+                resp = await client.get(f"{base}/models", headers={"x-goog-api-key": provider.api_key})
                 if resp.status_code >= 400:
                     return {"ok": False, "models": [], "error": _extract_http_error(resp)}
                 data = resp.json()
@@ -82,9 +86,9 @@ async def list_provider_models(provider: ProviderConfig) -> dict[str, Any]:
             return {
                 "ok": True,
                 "models": [
-                    "claude-sonnet-4-20250514",
-                    "claude-3-7-sonnet-latest",
-                    "claude-3-5-haiku-latest",
+                    "claude-sonnet-5-5",
+                    "claude-opus-5-5",
+                    "claude-haiku-5-5",
                 ],
             }
         # OpenAI & OpenAI-compatible (OpenCode Go, OpenRouter, Fireworks, Together, LM Studio, custom)
@@ -152,10 +156,11 @@ async def _call_provider(
             "anthropic-version": "2023-06-01",
             "content-type": "application/json",
         }
+        # Current Claude models reject a non-default temperature, and their thinking
+        # counts against max_tokens, so leave room for it on top of the visible reply.
         payload = {
             "model": model,
-            "max_tokens": max_tokens,
-            "temperature": temperature,
+            "max_tokens": max_tokens + REASONING_HEADROOM_TOKENS,
             "system": system_prompt,
             "messages": [{"role": "user", "content": user_prompt}],
         }
@@ -164,6 +169,8 @@ async def _call_provider(
             if resp.status_code >= 400:
                 raise AIProviderError(_extract_http_error(resp))
             data = resp.json()
+            if data.get("stop_reason") == "refusal":
+                raise AIProviderError("Claude declined this request. Rephrase it or use another model.")
             blocks = data.get("content", [])
             text = "".join(b.get("text", "") for b in blocks if b.get("type") == "text")
             usage = data.get("usage", {})
@@ -174,14 +181,18 @@ async def _call_provider(
     if provider.kind == "gemini":
         if not provider.api_key:
             raise AIProviderError(f"API key missing for {provider.name}. Paste it and click Save Settings.")
-        url = f"{base}/models/{model}:generateContent?key={provider.api_key}"
+        url = f"{base}/models/{model}:generateContent"
+        headers = {"x-goog-api-key": provider.api_key}
         payload = {
             "systemInstruction": {"parts": [{"text": system_prompt}]},
             "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
-            "generationConfig": {"temperature": temperature, "maxOutputTokens": max_tokens},
+            "generationConfig": {
+                "temperature": temperature,
+                "maxOutputTokens": max_tokens + REASONING_HEADROOM_TOKENS,
+            },
         }
         async with httpx.AsyncClient(timeout=timeout) as client:
-            resp = await client.post(url, json=payload)
+            resp = await client.post(url, headers=headers, json=payload)
             if resp.status_code >= 400:
                 raise AIProviderError(_extract_http_error(resp))
             data = resp.json()
@@ -287,15 +298,26 @@ async def generate_with_role(
     if provider.id != "ollama" and not est.within_caps:
         raise AIProviderError(est.cap_warning or "Spend cap exceeded.")
 
-    text, in_tok, out_tok = await _call_provider(
-        provider=provider,
-        model=routing.model,
-        system_prompt=system_prompt,
-        user_prompt=user_prompt,
-        temperature=routing.temperature,
-        max_tokens=routing.max_tokens,
-        session_id=f"tolstoy-{novel_id}" if novel_id else "tolstoy-default",
-    )
+    try:
+        text, in_tok, out_tok = await _call_provider(
+            provider=provider,
+            model=routing.model,
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            temperature=routing.temperature,
+            max_tokens=routing.max_tokens,
+            session_id=f"tolstoy-{novel_id}" if novel_id else "tolstoy-default",
+        )
+    except Exception as exc:
+        if isinstance(exc, httpx.ConnectError):
+            hint = (
+                f" Start Ollama and run `ollama pull {routing.model}`,"
+                " or pick another provider in AI & Settings."
+                if provider.kind == "ollama"
+                else " Check your connection and the endpoint in AI & Settings."
+            )
+            raise AIProviderError(f"Could not reach {provider.name} at {provider.base_url}.{hint}") from exc
+        raise
 
     rec = make_spend_record(
         novel_id=novel_id,
