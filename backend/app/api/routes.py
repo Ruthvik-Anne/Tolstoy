@@ -70,6 +70,7 @@ from app.plugins.manager import (
     set_plugin_enabled,
     uninstall_plugin,
 )
+from app.privacy import telemetry, training
 from app.storage.export import (
     export_dpo_jsonl,
     export_epub_bytes,
@@ -224,7 +225,9 @@ async def provider_test(body: TestProviderBody) -> dict[str, Any]:
     if not prov:
         raise HTTPException(status_code=404, detail="Unknown provider")
     probe = _probe_provider(prov, body)
-    return await test_provider_connection(probe, model=body.model)
+    result = await test_provider_connection(probe, model=body.model)
+    telemetry.record("provider_test", provider=probe.id, ok=bool(result.get("ok")))
+    return result
 
 
 @router.post("/providers/models")
@@ -343,6 +346,7 @@ async def create_novel(body: CreateNovelBody) -> dict[str, Any]:
         cfg.registered_novels.append(resolved)
     cfg.active_novel_id = meta.id
     save_settings(cfg)
+    telemetry.record("novel_created")
 
     return {
         "id": meta.id,
@@ -463,7 +467,10 @@ class SaveProseBody(BaseModel):
 async def save_chapter_prose(novel_id: str, chapter_id: str, body: SaveProseBody) -> dict[str, Any]:
     store = _resolve_novel_store(novel_id)
     sb, ch = _get_chapter(store, chapter_id)
+    previous = store.load_chapter_prose(chapter_id)
     wc = store.save_chapter_prose(chapter_id, body.prose, ch)
+    # Only hand-saved prose is ever considered, and only for novels with training consent.
+    training.capture_save(novel_id, chapter_id, previous, body.prose)
     ch.word_count = wc
     ch.updated_at = utc_now_iso()
 

@@ -9,6 +9,7 @@ import {
   CopyCheck,
 } from "lucide-react";
 import { api } from "../lib/api";
+import { PrivacyPanel } from "./privacy/PrivacyPanel";
 import { AppSettings, SpendSummary } from "../lib/types";
 
 const ROLE_LABELS: Record<string, string> = {
@@ -428,6 +429,7 @@ export function SettingsView() {
           </div>
         )}
       </section>
+      <PrivacyPanel />
     </div>
   );
 }
