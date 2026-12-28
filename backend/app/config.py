@@ -75,6 +75,11 @@ def save_settings(settings: AppSettings) -> AppSettings:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".json.tmp")
     data = settings.model_dump(mode="json")
+    # An address that came from the environment stays out of the file, so that
+    # changing the variable later still takes effect.
+    ollama = data.get("providers", {}).get("ollama")
+    if ollama and ollama.get("base_url") == os.environ.get("TOLSTOY_OLLAMA_URL"):
+        ollama["base_url"] = default_providers()["ollama"].base_url
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
         f.flush()

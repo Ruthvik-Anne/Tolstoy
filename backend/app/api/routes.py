@@ -25,6 +25,7 @@ from app.ai.agents.prompts import (
 from app.ai.cost import estimate_run_cost, summarize_spend
 from app.ai.router import (
     AIProviderError,
+    _normalize_base_url,
     detect_ollama,
     list_provider_models,
     test_provider_connection,
@@ -167,7 +168,7 @@ async def update_settings(payload: SettingsPatch) -> dict[str, Any]:
             new_key = pdata.get("api_key")
             if existing:
                 new_url = pdata.get("base_url")
-                if new_url is not None and not same_base_url(new_url, existing.base_url):
+                if new_url is not None and not same_base_url(new_url, existing.base_url, existing.kind):
                     # A saved key belongs to the address it was saved for.
                     existing.api_key = ""
                 if new_key:
@@ -203,14 +204,15 @@ class TestProviderBody(BaseModel):
     base_url: str | None = None
 
 
-def same_base_url(a: str, b: str) -> bool:
-    return a.strip().rstrip("/") == b.strip().rstrip("/")
+def same_base_url(a: str, b: str, kind: str) -> bool:
+    """True when both spellings send requests to the same place."""
+    return _normalize_base_url(a, kind) == _normalize_base_url(b, kind)
 
 
 def _probe_provider(prov: ProviderConfig, body: TestProviderBody) -> ProviderConfig:
     """A copy of the provider to try. The saved key is never sent to a different address."""
     probe = ProviderConfig(**prov.model_dump())
-    if body.base_url and not same_base_url(body.base_url, prov.base_url):
+    if body.base_url and not same_base_url(body.base_url, prov.base_url, prov.kind):
         probe.base_url = body.base_url
         probe.api_key = ""
     if body.api_key:

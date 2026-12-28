@@ -52,8 +52,8 @@ Usage events and writing contribution are both optional and off by default. See 
 ## Development
 
 ```bash
-cd backend && .venv/bin/pytest
-cd frontend && npm run dev
+(cd backend && .venv/bin/pytest)
+(cd frontend && npm run dev)
 ```
 
 See [plan.md](./plan.md) for the design.
