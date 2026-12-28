@@ -22,11 +22,12 @@ const ROLE_LABELS: Record<string, string> = {
 
 const PROVIDER_HINT: Record<string, string> = {
   ollama: "Local free models (localhost:11434)",
-  opencode_go: "OpenCode Go gateway (opencode.ai/zen/go/v1)",
-  openrouter: "One key for hundreds of cloud models",
-  openai: "OpenAI API (GPT-4o / GPT-4o-mini)",
-  anthropic: "Anthropic Claude API",
-  gemini: "Google Gemini API",
+  opencode_go: "$10/month subscription. OpenCode says it is meant for coding agents and monitors for abuse, so using it for fiction may get your account limited. DeepSeek needs the Global region enabled in OpenCode settings.",
+  openrouter: "Cheapest simple option: one pay-as-you-go key, DeepSeek by default, well under a cent per chapter draft.",
+  nanogpt: "$12/month subscription covering DeepSeek, GLM and other open models, apps included. Use outside the allowance can be billed to your balance.",
+  openai: "OpenAI API key. ChatGPT Pro and Business can claim API credit; Plus cannot.",
+  anthropic: "Anthropic API key, billed per use, separate from a claude.ai chat plan.",
+  gemini: "Has a free tier, but Google may use free-tier text, your manuscript included, to improve its products. Paid tier does not.",
   fireworks: "Fireworks AI inference",
   together: "Together AI inference",
   custom: "LM Studio, vLLM, or any OpenAI-compatible URL",
@@ -35,7 +36,7 @@ const PROVIDER_HINT: Record<string, string> = {
 export function SettingsView() {
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [spend, setSpend] = useState<SpendSummary | null>(null);
-  const [selectedPid, setSelectedPid] = useState<string>("opencode_go");
+  const [selectedPid, setSelectedPid] = useState<string>("openrouter");
   const [keyEdits, setKeyEdits] = useState<Record<string, string>>({});
   const [fetchedModels, setFetchedModels] = useState<Record<string, string[]>>({});
   const [testing, setTesting] = useState(false);
@@ -50,7 +51,8 @@ export function SettingsView() {
       setSettings(res.settings);
       setSpend(res.spend);
       const writerPid = res.settings.routing.writer?.provider_id;
-      if (writerPid && res.settings.providers[writerPid]) {
+      // New setups start on the Ollama default; show a cloud provider instead, where a key can be pasted.
+      if (writerPid && writerPid !== "ollama" && res.settings.providers[writerPid]) {
         setSelectedPid(writerPid);
       }
     });
@@ -137,7 +139,11 @@ export function SettingsView() {
       for (const [pid, p] of Object.entries(settings.providers)) {
         providersPatch[pid] = { ...p, api_key: keyEdits[pid] || undefined };
       }
-      const res = await api.put<{ settings: AppSettings; spend: SpendSummary }>("/settings", {
+      const res = await api.put<{
+        settings: AppSettings;
+        spend: SpendSummary;
+        auto_routed: string | null;
+      }>("/settings", {
         providers: providersPatch,
         routing: settings.routing,
         economy_mode: settings.economy_mode,
@@ -147,7 +153,13 @@ export function SettingsView() {
       setSettings(res.settings);
       setSpend(res.spend);
       setKeyEdits({});
-      setStatusMsg({ ok: true, text: "Saved to ~/.tolstoy/config.json (never stored inside novel folders)." });
+      const routed = res.auto_routed ? res.settings.providers[res.auto_routed] : null;
+      setStatusMsg({
+        ok: true,
+        text: routed
+          ? `Saved. All writing roles now use ${routed.name}, and each request is billed by ${routed.name}. Change this under Advanced.`
+          : "Saved to ~/.tolstoy/config.json (never stored inside novel folders).",
+      });
     } catch (e) {
       setStatusMsg({ ok: false, text: e instanceof Error ? e.message : "Failed to save settings." });
     } finally {
@@ -215,7 +227,7 @@ export function SettingsView() {
               <input
                 className="input flex-1 font-mono text-xs"
                 list={`models-${activeProv.id}`}
-                placeholder="e.g. glm-5"
+                placeholder="e.g. deepseek/deepseek-v4.1-flash"
                 value={activeProv.default_model}
                 onChange={(e) =>
                   setSettings({

@@ -11,6 +11,7 @@ from app.storage.fs_store import NovelFileStore
 def run_regression_tests(
     store: NovelFileStore,
     only_chapter_id: str | None = None,
+    prose_overrides: dict[str, str] | None = None,
 ) -> list[RegressionIssue]:
     """Runs all zero-token deterministic Story Regression Tests across the novel (or one chapter)."""
     sb = store.load_storyboard()
@@ -45,7 +46,9 @@ def run_regression_tests(
     char_last_seen: dict[str, tuple[ChapterCard, str]] = {}
 
     for ch in all_sorted_chapters:
-        prose = store.load_chapter_prose(ch.id)
+        prose = (prose_overrides or {}).get(ch.id)
+        if prose is None:
+            prose = store.load_chapter_prose(ch.id)
         prose_lower = prose.lower()
         is_target = (only_chapter_id is None) or (ch.id == only_chapter_id)
 

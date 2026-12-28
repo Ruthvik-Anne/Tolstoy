@@ -164,7 +164,7 @@ def test_trait_drift_and_full_harness_pipeline(tmp_path: Path, monkeypatch):
     with patch("app.ai.agents.prompts.generate_with_role", new=AsyncMock(side_effect=call_responses)):
         resp = client.post(
             f"/api/novels/{nid}/ai/pipeline/{ch_id}",
-            json={"include_subtext": True, "max_repair_passes": 2, "run_critic": True},
+            json={"include_subtext": True, "max_repair_passes": 2, "run_critic": True, "plan_beats": False},
         )
         assert resp.status_code == 200
         data = resp.json()

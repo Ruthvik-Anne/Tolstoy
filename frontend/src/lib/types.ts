@@ -85,6 +85,8 @@ export interface ChapterCard {
   locked_spans: string[];
   scenes: SceneCard[];
   updated_at: string;
+  summary?: string;
+  summary_hash?: string;
 }
 
 export interface Storyboard {

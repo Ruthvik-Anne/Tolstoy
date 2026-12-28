@@ -192,7 +192,7 @@ def test_settings_masking_and_spend_caps(tmp_path: Path, monkeypatch):
     oc = r2.json()["settings"]["providers"]["opencode_go"]
     assert oc["name"] == "OpenCode Go"
     assert oc["kind"] == "openai_compatible"
-    assert oc["base_url"] == "https://opencode.ai/zen/go/v1"
+    assert oc["base_url"] == "https://opencode.ai/inference/go/v1"
 
     # Cost math & cap enforcement
     cost, savings = compute_cost_usd("openai", "gpt-4o", input_tokens=10000, output_tokens=1000, cached_tokens=8000)

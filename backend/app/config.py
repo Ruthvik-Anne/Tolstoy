@@ -64,6 +64,10 @@ RETIRED_MODELS = {
 
 
 def _replace_retired_models(settings: AppSettings) -> None:
+    # OpenCode moved its Go endpoint; follow it for configs that hold the old default.
+    go = settings.providers.get("opencode_go")
+    if go and go.base_url.rstrip("/") == "https://opencode.ai/zen/go/v1":
+        go.base_url = default_providers()["opencode_go"].base_url
     for prov in settings.providers.values():
         prov.default_model = RETIRED_MODELS.get(prov.default_model, prov.default_model)
     for route in settings.routing.values():
@@ -97,6 +101,7 @@ def _apply_env_overrides(settings: AppSettings) -> None:
         "fireworks": "FIREWORKS_API_KEY",
         "together": "TOGETHER_API_KEY",
         "opencode_go": "OPENCODE_API_KEY",
+        "nanogpt": "NANOGPT_API_KEY",
     }
     # Docker and remote setups can point the local provider somewhere else.
     ollama_url = os.environ.get("TOLSTOY_OLLAMA_URL")

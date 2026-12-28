@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import hashlib
+import re
 
 from app.engines.progress_sim import compute_effective_state
 from app.models.schemas import (
     ChapterCard,
     ContextItem,
     ContextPacket,
+    PlotData,
+    Storyboard,
 )
 from app.storage.fs_store import NovelFileStore
 
@@ -21,9 +24,62 @@ def _matches_keywords(haystack: str, keywords: list[str]) -> str | None:
     lower = haystack.lower()
     for kw in keywords:
         k = kw.strip().lower()
-        if k and k in lower:
+        # Whole words (plus plural/possessive), so "Al" does not fire on "also".
+        if k and re.search(rf"(?<![a-z0-9]){re.escape(k)}(?:e?s|'s|’s)?(?![a-z0-9])", lower):
             return kw
     return None
+
+
+STORY_SO_FAR_TOKENS = 1500
+
+
+def _story_so_far(chapters: list[ChapterCard]) -> str:
+    """Most recent chapters first claim the budget; printed in reading order."""
+    lines: list[str] = []
+    used = 0
+    for c in sorted(chapters, key=lambda c: c.number, reverse=True):
+        # An unwritten chapter's brief is a plan, not something that happened.
+        gist = c.summary or (c.brief if c.word_count else "")
+        if not gist:
+            continue
+        line = f"- Ch {c.number} {c.title}: {gist.strip()}"
+        used += estimate_tokens(line)
+        if used > STORY_SO_FAR_TOKENS:
+            break
+        lines.append(line)
+    return "STORY SO FAR:\n" + "\n".join(reversed(lines)) if lines else ""
+
+
+def _plan_block(chapter: ChapterCard, sb: Storyboard, plot: PlotData, char_names: dict[str, str]) -> list[tuple[str, str, str]]:
+    """(source, title, text) for where this chapter sits in the plan."""
+    blocks: list[tuple[str, str, str]] = []
+    position: list[str] = []
+    volume = next((v for v in sb.volumes if v.id == chapter.volume_id), None)
+    arc = next((a for a in sb.arcs if a.id == chapter.arc_id), None)
+    if volume and volume.summary:
+        position.append(f"VOLUME [{volume.title}]: {volume.summary}")
+    if arc and arc.summary:
+        position.append(f"CURRENT ARC [{arc.title}]: {arc.summary}")
+    if chapter.pov_character_id in char_names:
+        position.append(f"POV CHARACTER: {char_names[chapter.pov_character_id]} (stay inside this head)")
+    later = sorted((c for c in sb.chapters if c.number > chapter.number), key=lambda c: c.number)
+    if later and later[0].brief:
+        position.append(f"NEXT CHAPTER, DO NOT WRITE OR RESOLVE IT YET: {later[0].brief}")
+    if position:
+        blocks.append(("plot:position", "Arc position & POV", "\n".join(position)))
+
+    due = [f"- {p.title} (planted Ch {p.planted_chapter}, {p.status}): {p.promise_text}"
+           for p in plot.promises if p.status != "paid" and p.planted_chapter <= chapter.number]
+    mice = [f"- [{m.type}] {m.title}: {m.description}"
+            for m in plot.mice_threads if m.status != "closed" and m.opened_chapter <= chapter.number]
+    debts: list[str] = []
+    if due:
+        debts.append("UNPAID PROMISES TO THE READER (advance only what the brief calls for):\n" + "\n".join(due[-6:]))
+    if mice:
+        debts.append("OPEN STORY THREADS, innermost last (close in reverse order):\n" + "\n".join(mice[-6:]))
+    if debts:
+        blocks.append(("plot:debts", "Promises & open threads", "\n".join(debts)))
+    return blocks
 
 
 def compile_context(
@@ -132,7 +188,8 @@ def compile_context(
         kw_hit = _matches_keywords(trigger_corpus, [ch.name, *ch.aliases, *ch.trigger_keywords])
         if is_present or ch.always_include or kw_hit or src in pinned_ids:
             eff = compute_effective_state(ch, deltas, chapter.number, chapter.story_day)
-            known_lines = [f"  - [{k.truth_status}] {k.fact}" for k in eff.known_facts[:8]]
+            recent_facts = sorted(eff.known_facts, key=lambda k: k.learned_in_chapter)[-8:]
+            known_lines = [f"  - [{k.truth_status}] {k.fact}" for k in recent_facts]
             injury_lines = [f"{i.description} ({i.severity})" for i in eff.active_injuries]
             rel_lines = [
                 f"  - -> {char_names.get(r.target_character_id, r.target_character_id)}: {r.label}"
@@ -313,6 +370,33 @@ def compile_context(
                 title="Active Plot Threads",
                 tier="optional",
                 reason="Top urgent / dormant threads",
+                tokens=estimate_tokens(text),
+                content=text,
+            )
+        )
+
+    so_far = _story_so_far([c for c in sb.chapters if c.number < chapter.number])
+    if so_far:
+        items.append(
+            ContextItem(
+                source="plot:story_so_far",
+                title="Story So Far",
+                tier="must_have",
+                reason="Long-range memory of earlier chapters",
+                tokens=estimate_tokens(so_far),
+                content=so_far,
+            )
+        )
+
+    for src, title, text in _plan_block(chapter, sb, plot, char_names):
+        if src in excluded_ids:
+            continue
+        items.append(
+            ContextItem(
+                source=src,
+                title=title,
+                tier="must_have" if src == "plot:position" else "relevant",
+                reason="Story plan",
                 tokens=estimate_tokens(text),
                 content=text,
             )

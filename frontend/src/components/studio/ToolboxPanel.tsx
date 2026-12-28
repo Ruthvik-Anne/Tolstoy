@@ -70,6 +70,10 @@ export function ToolboxPanel({
   const [includeCritic, setIncludeCritic] = useState(true);
   const [criticPersona, setCriticPersona] = useState<"beta_reader" | "referee">("beta_reader");
   const [maxRepairs, setMaxRepairs] = useState(2);
+  // Empty means "use the novel's own chapter length".
+  const [targetWords, setTargetWords] = useState("");
+  const [planScenes, setPlanScenes] = useState(true);
+  const [revise, setRevise] = useState(false);
   const [pipelineTrace, setPipelineTrace] = useState<
     { stage: string; status: string; cost_usd?: number; issues_addressed?: number }[]
   >([]);
@@ -120,6 +124,9 @@ export function ToolboxPanel({
         max_repair_passes: maxRepairs,
         run_critic: includeCritic,
         critic_persona: criticPersona,
+        target_words: targetWords ? Number(targetWords) : null,
+        plan_beats: planScenes,
+        revise: includeCritic && revise,
       });
       onReplaceProse(res.prose, res.word_count);
       setSubtextCard(res.subtext_card || "");
@@ -287,7 +294,7 @@ export function ToolboxPanel({
           <div className="space-y-2 rounded-lg border border-stone-800 bg-stone-950 p-2.5">
             <div className="font-semibold text-stone-200">Multi-Agent Harness Pipeline</div>
             <p className="text-[11px] text-stone-400">
-              Subtext Primer → Primary Writer → Deterministic Checks → Auto-Repair → Critic.
+              Story Memory → Scene Plan → Writer → Checks → Auto-Repair → Critic → Revision.
             </p>
             <textarea
               rows={2}
@@ -322,6 +329,29 @@ export function ToolboxPanel({
                   className="input w-12 py-0.5 text-[11px]"
                   value={maxRepairs}
                   onChange={(e) => setMaxRepairs(Number(e.target.value))}
+                />
+              </label>
+              <label className="flex items-center gap-1.5">
+                <input type="checkbox" checked={planScenes} onChange={(e) => setPlanScenes(e.target.checked)} />
+                Plan scenes
+              </label>
+              {includeCritic && (
+                <label className="flex items-center gap-1.5">
+                  <input type="checkbox" checked={revise} onChange={(e) => setRevise(e.target.checked)} />
+                  Revise from critique
+                </label>
+              )}
+              <label className="flex items-center gap-1">
+                Words
+                <input
+                  type="number"
+                  min={300}
+                  max={8000}
+                  step={100}
+                  placeholder="auto"
+                  className="input w-20 py-0.5 text-[11px]"
+                  value={targetWords}
+                  onChange={(e) => setTargetWords(e.target.value)}
                 />
               </label>
             </div>

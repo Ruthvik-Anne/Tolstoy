@@ -112,6 +112,9 @@ class ChapterCard(BaseModel):
     ai_tell_score: int = 0
     locked_spans: list[str] = Field(default_factory=list)
     scenes: list[SceneCard] = Field(default_factory=list)
+    # "What happened", carried into later chapters. The hash marks which prose it describes.
+    summary: str = ""
+    summary_hash: str = ""
     updated_at: str = Field(default_factory=utc_now_iso)
 
 
@@ -666,14 +669,14 @@ def default_providers() -> dict[str, ProviderConfig]:
             name="OpenAI",
             kind="openai",
             base_url="https://api.openai.com/v1",
-            default_model="gpt-4o-mini",
+            default_model="gpt-6.2-sol",
         ),
         "anthropic": ProviderConfig(
             id="anthropic",
             name="Anthropic Claude",
             kind="anthropic",
             base_url="https://api.anthropic.com",
-            default_model="claude-sonnet-5-5",
+            default_model="claude-sonnet-5-6",
         ),
         "gemini": ProviderConfig(
             id="gemini",
@@ -687,7 +690,14 @@ def default_providers() -> dict[str, ProviderConfig]:
             name="OpenRouter",
             kind="openai_compatible",
             base_url="https://openrouter.ai/api/v1",
-            default_model="google/gemini-2.5-flash",
+            default_model="deepseek/deepseek-v4.1-flash",
+        ),
+        "nanogpt": ProviderConfig(
+            id="nanogpt",
+            name="NanoGPT (subscription)",
+            kind="openai_compatible",
+            base_url="https://api.nano-gpt.com/api/subscription/v1",
+            default_model="deepseek/deepseek-v4.1-flash-1214",
         ),
         "fireworks": ProviderConfig(
             id="fireworks",
@@ -707,8 +717,8 @@ def default_providers() -> dict[str, ProviderConfig]:
             id="opencode_go",
             name="OpenCode Go",
             kind="openai_compatible",
-            base_url="https://opencode.ai/zen/go/v1",
-            default_model="glm-5",
+            base_url="https://opencode.ai/inference/go/v1",
+            default_model="deepseek-v4.1-flash",
         ),
         "custom": ProviderConfig(
             id="custom",

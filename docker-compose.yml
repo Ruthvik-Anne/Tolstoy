@@ -6,6 +6,7 @@ services:
       - "127.0.0.1:8000:8000"
     environment:
       TOLSTOY_OLLAMA_URL: ${TOLSTOY_OLLAMA_URL:-http://host.docker.internal:11434}
+      TOLSTOY_OLLAMA_MAX_CTX: ${TOLSTOY_OLLAMA_MAX_CTX:-16384}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:

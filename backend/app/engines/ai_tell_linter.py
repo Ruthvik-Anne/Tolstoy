@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import statistics
+from collections import Counter
 from typing import Literal
 
 from app.models.schemas import AiTellFinding
@@ -35,6 +36,36 @@ EMOTION_TELL_RE = re.compile(
     r"\b(?:he|she|they|i)\s+felt\s+(?:a\s+surge\s+of\s+|a\s+wave\s+of\s+)?(?:angry|sad|afraid|scared|terrified|happy|anxious|nervous|relieved|guilty|furious|empty)\b",
     re.IGNORECASE,
 )
+
+
+_COMMON = frozenset(
+    "a an and are as at be but by for from had has have he her his i in is it its of on or she "  # noqa: SIM905
+    "that the their them then there they this to was were with you".split()
+)
+
+
+def repeated_phrases(texts: list[str], min_count: int = 3, size: int = 4, ignore: frozenset[str] = frozenset()) -> list[str]:
+    """Phrases of `size` words used at least `min_count` times, ignoring stock grammar and names."""
+    counts: Counter[str] = Counter()
+    for text in texts:
+        for sentence in re.split(r"[.!?\n\"“”]+", text.lower().replace("’", "'")):
+            words = re.findall(r"[\w']+", sentence)
+            for i in range(len(words) - size + 1):
+                gram = words[i : i + size]
+                if sum(w not in _COMMON and w not in ignore for w in gram) >= 2:
+                    counts[" ".join(gram)] += 1
+    out: list[str] = []
+    seen: list[set[str]] = []
+    for phrase, n in counts.most_common():
+        if n < min_count:
+            break
+        words_set = set(phrase.split())  # noqa: SIM905
+        # Sliding windows over one long repeat would otherwise be listed several times.
+        if any(len(words_set & s) >= size - 1 for s in seen):
+            continue
+        seen.append(words_set)
+        out.append(phrase)
+    return out
 
 
 def detect_ai_tells(
@@ -81,7 +112,8 @@ def detect_ai_tells(
         )
 
     # 3. Buzzword / cliché hits
-    buzzwords = custom_buzzwords if custom_buzzwords is not None else DEFAULT_BUZZWORDS
+    # A novel's own banned list adds to the built-in one; it used to replace it.
+    buzzwords = list(dict.fromkeys([*DEFAULT_BUZZWORDS, *(custom_buzzwords or [])]))
     for bw in buzzwords:
         bw_l = bw.lower().strip()
         if not bw_l:
@@ -153,6 +185,19 @@ def detect_ai_tells(
                     count=1,
                 )
             )
+
+    # 7. Verbatim self-repetition, the usual failure of long generations
+    repeated = repeated_phrases([text], min_count=3, size=5)
+    if repeated:
+        findings.append(
+            AiTellFinding(
+                rule="repeated_phrase",
+                severity="warning",
+                message="Repeated wording: " + "; ".join(f"'{p}'" for p in repeated[:4]),
+                excerpt=repeated[0],
+                count=len(repeated),
+            )
+        )
 
     # Score calculation (0 = crisp human-feeling, 100 = heavily AI-tell laden)
     penalty = 0

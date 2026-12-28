@@ -1,16 +1,21 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from typing import Any
 
+from app.ai.prose import rewrite_problem, tokens_for_words
 from app.ai.router import generate_with_role
-from app.engines.ai_tell_linter import detect_ai_tells
+from app.config import load_settings
+from app.engines.ai_tell_linter import detect_ai_tells, repeated_phrases
 from app.engines.context_compiler import compile_context, estimate_tokens
 from app.engines.regression_tests import run_regression_tests
 from app.models.schemas import (
     ChapterCard,
     NarrativeShape,
+    SceneCard,
+    default_role_routing,
 )
 from app.storage.fs_store import NovelFileStore
 
@@ -77,46 +82,260 @@ async def generate_story_bible(pitch: str, answers: str, title: str) -> dict[str
     return {"bible": data, "cost_usd": res["cost_usd"]}
 
 
+SUMMARY_BACKFILL_LIMIT = 5
+# Above this, one reply reliably comes back short or cut off on small models.
+SEGMENT_THRESHOLD_WORDS = 1200
+# Cloud models write a normal chapter well in one pass, and each extra pass re-sends the context.
+CLOUD_SEGMENT_THRESHOLD_WORDS = 3000
+
+WRITER_RULES = (
+    "You are Tolstoy's Primary Web Novel Writer. The human is the Director / Editor-in-Chief.\n"
+    "Write serialized fiction that a reader cannot tell was assembled from an outline:\n"
+    "- Dramatize in scene: action, speech and concrete sensory detail from the POV character's senses only.\n"
+    "- Each scene has a want, an obstacle, and an ending that changes the situation. Do not tidy it up.\n"
+    "- Let dialogue carry subtext; people dodge, interrupt and want different things. Do not name emotions.\n"
+    "- Never invent a resolution, power, memory or fact the canon below does not allow.\n"
+    "- Do not recap earlier chapters, and do not end on a moral or a summary of feelings.\n"
+    "STRICTLY AVOID AI clichés ('It wasn't X, it was Y', delve, tapestry, testament, beacon, shadows danced, heart skipped a beat).\n"
+    "Respect every canon rule, character knowledge boundary, and living style sheet anchor below."
+)
+
+
+def _digest(text: str) -> str:
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()[:16]
+
+
+async def ensure_summaries(store: NovelFileStore, chapter: ChapterCard) -> float:
+    """Summarizes earlier chapters whose prose changed, so later drafts remember them.
+
+    Call before loading a storyboard you intend to save. Returns the cost. A failure
+    only means that chapter falls back to its brief.
+    """
+    meta = store.load_metadata()
+    stale: list[tuple[ChapterCard, str]] = []
+    for prior in sorted(store.load_storyboard().chapters, key=lambda c: c.number, reverse=True):
+        if prior.number >= chapter.number:
+            continue
+        prose = store.load_chapter_prose(prior.id).strip()
+        if len(prose.split()) >= 120 and prior.summary_hash != _digest(prose):
+            stale.append((prior, prose))
+        if len(stale) >= SUMMARY_BACKFILL_LIMIT:
+            break
+
+    cost = 0.0
+    done: dict[str, tuple[str, str]] = {}
+    for prior, prose in stale:
+        try:
+            res = await generate_with_role(
+                "state_updater",
+                "Summarize this novel chapter for the author's continuity notes in at most 90 words: "
+                "who did what, what changed, what was revealed and to whom, and how it ends. Plain sentences only.",
+                f"Chapter {prior.number}: {prior.title}\n\n{prose[:60000]}",
+                novel_id=meta.id,
+                chapter_id=prior.id,
+            )
+        except Exception:  # noqa: BLE001
+            break
+        cost += float(res.get("cost_usd", 0.0))
+        done[prior.id] = (" ".join(res["text"].split()[:130]), _digest(prose))
+
+    if done:
+        sb = store.load_storyboard()
+        for c in sb.chapters:
+            if c.id in done:
+                c.summary, c.summary_hash = done[c.id]
+        store.save_storyboard(sb)
+    return cost
+
+
+async def plan_beats(store: NovelFileStore, chapter: ChapterCard, target_words: int) -> tuple[list[SceneCard], float]:
+    """Expands a one-line brief into scene cards. Returns ([], cost) if the reply is unusable."""
+    meta = store.load_metadata()
+    packet = compile_context(store, chapter, token_budget=3000)
+    count = max(2, min(4, round(target_words / 700)))
+    res = await generate_with_role(
+        "planner",
+        f"Break the chapter into exactly {count} scenes that escalate, each caused by the one before. "
+        "Stay inside the brief and canon; do not resolve anything reserved for later chapters. "
+        'Return strict JSON: {"beats": [{"title": "...", "goal": "...", "conflict": "...", "outcome": "..."}]}.\n\n'
+        + packet.cacheable_prefix,
+        f"{packet.dynamic_context}\n\nCHAPTER {chapter.number}: {chapter.title}\nBrief: {chapter.brief}",
+        novel_id=meta.id,
+        chapter_id=chapter.id,
+    )
+    cost = float(res.get("cost_usd", 0.0))
+    try:
+        raw = _extract_json(res["text"])["beats"][:count]
+        beats = [
+            SceneCard(
+                title=str(b.get("title") or f"Scene {i + 1}"),
+                goal=str(b.get("goal", "")),
+                conflict=str(b.get("conflict", "")),
+                disaster_or_outcome=str(b.get("outcome", "")),
+                pov_character_id=chapter.pov_character_id,
+                order=i,
+            )
+            for i, b in enumerate(raw)
+        ]
+    except Exception:  # noqa: BLE001
+        return [], cost
+    return beats, cost
+
+
+def _scene_brief(scene: SceneCard) -> str:
+    parts = [
+        f"{scene.title} ({scene.mode.value}, psychic distance {scene.psychic_distance}/5, tension {scene.tension}/10)",
+        f"What happens: {scene.summary}" if scene.summary else "",
+        f"POV wants: {scene.goal}" if scene.goal else "",
+        f"In the way: {scene.conflict}" if scene.conflict else "",
+        f"Ends with: {scene.disaster_or_outcome}" if scene.disaster_or_outcome else "",
+        f"Reaction anchor: {scene.reaction_anchor}" if scene.reaction_anchor else "",
+        f"Subtext: {scene.subtext_note}" if scene.subtext_note else "",
+    ]
+    return "\n".join(p for p in parts if p)
+
+
+def _overused_wording(store: NovelFileStore, chapter: ChapterCard) -> list[str]:
+    sb = store.load_storyboard()
+    recent = sorted((c for c in sb.chapters if c.number < chapter.number), key=lambda c: c.number)[-3:]
+    names = frozenset(
+        w for c in store.load_characters() for n in [c.name, *c.aliases] for w in n.lower().split()
+    )
+    return repeated_phrases([store.load_chapter_prose(c.id) for c in recent], ignore=names)[:8]
+
+
 async def draft_chapter(
     store: NovelFileStore,
     chapter: ChapterCard,
     extra_direction: str = "",
     token_budget: int = 6000,
+    target_words: int | None = None,
+    scenes: list[SceneCard] | None = None,
 ) -> dict[str, Any]:
     meta = store.load_metadata()
     packet = compile_context(store, chapter, token_budget=token_budget)
-    sys_prompt = (
-        "You are Tolstoy's Primary Web Novel Writer. The human is the Director / Editor-in-Chief.\n"
-        "Write vivid, serialized fiction prose with asymmetric sentence cadence, grounded sensory details, "
-        "subtext over direct emotion-telling, and a sharp ending hook.\n"
-        "STRICTLY AVOID AI clichés ('It wasn't X, it was Y', delve, tapestry, testament, beacon, shadows danced, heart skipped a beat).\n"
-        "Respect every canon rule, character knowledge boundary, and living style sheet anchor below.\n\n"
-        f"{packet.cacheable_prefix}"
-    )
-    user_prompt = (
+    target = max(300, min(target_words or meta.target_chapter_words, 8000))
+    plan = sorted(scenes if scenes is not None else chapter.scenes, key=lambda s: s.order)
+    sys_prompt = f"{WRITER_RULES}\n\n{packet.cacheable_prefix}"
+
+    header = (
         f"{packet.dynamic_context}\n\n"
         f"CHAPTER {chapter.number}: {chapter.title}\n"
-        f"Mode: {chapter.mode.value} | Target tension: {chapter.tension}/10 | Cliffhanger: {chapter.cliffhanger_tag or 'none'}\n"
+        f"Mode: {chapter.mode.value} | Target tension: {chapter.tension}/10\n"
         f"Brief:\n{chapter.brief}\n"
-        + (f"Hook note: {chapter.hook_note}\n" if chapter.hook_note else "")
         + (f"Director extra note:\n{extra_direction}\n" if extra_direction else "")
-        + "\nWrite the complete chapter prose only (no meta commentary)."
     )
+    overused = _overused_wording(store, chapter)
+    if overused:
+        header += "Wording already overused in recent chapters; find new phrasing: " + "; ".join(overused) + "\n"
+    ending = "End on a sharp hook." + (f" Cliffhanger: {chapter.cliffhanger_tag}." if chapter.cliffhanger_tag else "")
+    if chapter.hook_note:
+        ending += f" Hook note: {chapter.hook_note}"
+
+    cfg = load_settings()
+    writer = cfg.providers.get((cfg.routing.get("writer") or default_role_routing()["writer"]).provider_id)
+    local = writer is None or writer.kind == "ollama"
+    threshold = SEGMENT_THRESHOLD_WORDS if local else CLOUD_SEGMENT_THRESHOLD_WORDS
+    segmented = len(plan) >= 2 and target >= threshold
+    segments: list[str] = []
+    cost = 0.0
+    truncated = False
+    model = provider_id = ""
+
+    async def write(user_prompt: str, words: int) -> dict[str, Any]:
+        nonlocal cost, model, provider_id
+        res = await generate_with_role(
+            "writer",
+            sys_prompt,
+            user_prompt,
+            novel_id=meta.id,
+            chapter_id=chapter.id,
+            cached_tokens=estimate_tokens(packet.cacheable_prefix),
+            max_tokens=tokens_for_words(words),
+        )
+        cost += float(res.get("cost_usd", 0.0))
+        model, provider_id = res["model"], res["provider_id"]
+        return res
+
+    steps = len(plan) if segmented else 1
+    words = target // steps
+    for i in range(steps):
+        task = header
+        if segmented:
+            written = "\n\n".join(segments)
+            task += f"\nWrite ONLY scene {i + 1} of {steps}, about {words} words.\n{_scene_brief(plan[i])}\n"
+            if written:
+                task += f"\nTHE CHAPTER SO FAR ENDS (continue from here, never repeat it):\n{written[-3000:]}\n"
+            task += ending if i == steps - 1 else "Stop when this scene ends; the next scene follows."
+        else:
+            if plan:
+                task += "\nSCENES, in order:\n" + "\n\n".join(_scene_brief(s) for s in plan) + "\n"
+            task += f"\nWrite the complete chapter, about {words} words. {ending}"
+        task += "\nReply with story prose only."
+        res = await write(task, words)
+        text = res["text"].strip()
+        cut = bool(res.get("truncated"))
+        have = len(text.split())
+        # One continuation for a reply cut off mid-flow or well under length.
+        if cut or 150 <= have < words * 0.7:
+            more = await write(
+                f"{header}\nThe passage below stops too early. Continue from its exact last word with about "
+                f"{max(200, words - have)} more words; do not repeat or restart it.\n\nPASSAGE:\n{text[-4000:]}",
+                max(200, words - have),
+            )
+            text = f"{text}{' ' if cut else chr(10) * 2}{more['text'].strip()}"
+            cut = bool(more.get("truncated"))
+        truncated = truncated or cut
+        segments.append(text)
+
+    return {
+        "prose": "\n\n".join(segments),
+        "context_tokens": packet.total_tokens,
+        "cacheable_tokens": packet.cacheable_tokens,
+        "cost_usd": cost,
+        "model": model,
+        "provider_id": provider_id,
+        "target_words": target,
+        "segments": len(segments),
+        "truncated": truncated,
+    }
+
+
+async def _guarded_rewrite(
+    store: NovelFileStore,
+    chapter: ChapterCard,
+    prose: str,
+    sys_prompt: str,
+    user_prompt: str,
+) -> dict[str, Any]:
+    """Asks for a full-chapter rewrite and only hands it back if it is safe to apply."""
+    meta = store.load_metadata()
+    style = store.load_style_sheet()
     res = await generate_with_role(
-        "writer",
+        "patch",
         sys_prompt,
         user_prompt,
         novel_id=meta.id,
         chapter_id=chapter.id,
-        cached_tokens=estimate_tokens(packet.cacheable_prefix),
+        max_tokens=tokens_for_words(len(prose.split())),
     )
+    new = res["text"].strip()
+    problem = rewrite_problem(prose, new, chapter.locked_spans, bool(res.get("truncated")))
+    if not problem:
+        before = run_regression_tests(store, only_chapter_id=chapter.id, prose_overrides={chapter.id: prose})
+        after = run_regression_tests(store, only_chapter_id=chapter.id, prose_overrides={chapter.id: new})
+        old_tells = detect_ai_tells(prose, style.banned_cliches, style.max_em_dashes_per_1000_words)["score"]
+        new_tells = detect_ai_tells(new, style.banned_cliches, style.max_em_dashes_per_1000_words)["score"]
+        if sum(i.severity == "error" for i in after) > sum(i.severity == "error" for i in before):
+            problem = "it introduced a continuity error"
+        elif new_tells > old_tells:
+            problem = "it made the AI-tell score worse"
     return {
-        "prose": res["text"].strip(),
-        "context_tokens": packet.total_tokens,
-        "cacheable_tokens": packet.cacheable_tokens,
+        "prose": prose if problem else new,
+        "repaired": not problem,
+        "reason": f"Kept the original: {problem}." if problem else "",
         "cost_usd": res["cost_usd"],
-        "model": res["model"],
-        "provider_id": res["provider_id"],
+        "model": res.get("model", ""),
     }
 
 
@@ -126,7 +345,6 @@ async def auto_repair_chapter(
     prose: str,
 ) -> dict[str, Any]:
     """Feeds deterministic Regression Test & AI-Tell failures back to the AI to repair."""
-    meta = store.load_metadata()
     style = store.load_style_sheet()
     reg_issues = run_regression_tests(store, only_chapter_id=chapter.id)
     ai_res = detect_ai_tells(prose, style.banned_cliches, style.max_em_dashes_per_1000_words)
@@ -141,21 +359,30 @@ async def auto_repair_chapter(
 
     sys_prompt = (
         "You are Tolstoy's Auto-Repair Editor. Revise the chapter prose to fix EVERY listed continuity error and AI-Tell "
-        "while preserving plot, voice, and any locked phrases. Return ONLY the repaired prose."
+        "while preserving plot, voice, length and any locked phrases. Return ONLY the full repaired chapter."
     )
     user_prompt = (
         "ISSUES TO FIX:\n" + "\n".join(traces) + "\n\n"
         + (f"LOCKED SPANS (preserve verbatim): {chapter.locked_spans}\n\n" if chapter.locked_spans else "")
         + f"CURRENT PROSE:\n{prose}"
     )
-    res = await generate_with_role("patch", sys_prompt, user_prompt, novel_id=meta.id, chapter_id=chapter.id)
-    return {
-        "prose": res["text"].strip(),
-        "repaired": True,
-        "issues_addressed": len(traces),
-        "cost_usd": res["cost_usd"],
-        "model": res["model"],
-    }
+    res = await _guarded_rewrite(store, chapter, prose, sys_prompt, user_prompt)
+    return {**res, "issues_addressed": len(traces) if res["repaired"] else 0}
+
+
+async def revise_chapter(store: NovelFileStore, chapter: ChapterCard, prose: str, critique: str) -> dict[str, Any]:
+    """Applies critic notes to the whole chapter, behind the same safety checks as repair."""
+    sys_prompt = (
+        "You are Tolstoy's Revision Editor. Rewrite the chapter to address the critic's concrete notes. "
+        "Ignore notes that contradict the brief or canon. Keep events, POV, voice and length; change no more than "
+        "the notes require. Return ONLY the full chapter."
+    )
+    user_prompt = (
+        f"Brief: {chapter.brief}\n\nCRITIC NOTES:\n{critique}\n\n"
+        + (f"LOCKED SPANS (preserve verbatim): {chapter.locked_spans}\n\n" if chapter.locked_spans else "")
+        + f"CURRENT PROSE:\n{prose}"
+    )
+    return await _guarded_rewrite(store, chapter, prose, sys_prompt, user_prompt)
 
 
 async def delta_patch_pin(
@@ -254,10 +481,12 @@ async def run_critic_pass(store: NovelFileStore, chapter: ChapterCard, prose: st
         sys_prompt = "You are a strict World & Power Systems Referee. Flag rule loopholes, unearned power jumps, and suggest tactical fixes."
     else:
         sys_prompt = "You are a Hostile Beta-Reader. Ruthlessly flag boring spots, fake-out hooks, convenient wins, and AI tells. Be concrete."
+    packet = compile_context(store, chapter, token_budget=3000)
     res = await generate_with_role(
         "critic",
-        sys_prompt,
-        f"Chapter {chapter.number}: {chapter.title}\n\n{prose[:8000]}",
+        sys_prompt + " Judge against the brief and canon. List at most 6 problems, worst first, quoting the line.",
+        f"CANON:\n{packet.cacheable_prefix}\n\n{packet.dynamic_context}\n\n"
+        f"Chapter {chapter.number}: {chapter.title}\nBrief: {chapter.brief}\n\n{prose[:60000]}",
         novel_id=meta.id,
         chapter_id=chapter.id,
     )
@@ -276,9 +505,11 @@ async def run_editorial_pass(store: NovelFileStore, chapter: ChapterCard, prose:
     res = await generate_with_role(
         "writer" if pass_type in ("line_edit", "copyedit", "proofread") else "critic",
         directives.get(pass_type, directives["line_edit"]) + f"\nStyle dictionary: {style.dictionary}.",
-        f"Chapter {chapter.number}: {chapter.title}\n\n{prose[:12000]}",
+        f"Chapter {chapter.number}: {chapter.title}\n\n{prose[:60000]}",
         novel_id=meta.id,
         chapter_id=chapter.id,
+        # Edit passes hand back the whole chapter; dev edit only returns notes.
+        max_tokens=None if pass_type == "dev_edit" else tokens_for_words(len(prose.split())),
     )
     return {"pass_type": pass_type, "result": res["text"].strip(), "cost_usd": res["cost_usd"]}
 
@@ -293,7 +524,7 @@ async def extract_state_deltas(store: NovelFileStore, chapter: ChapterCard, pros
         '"new_facts": [{"character_id": "...", "fact": "...", "keywords": [], "truth_status": "true"}], '
         '"timeline_note": "..."}'
     )
-    user_prompt = f"Known characters: {json.dumps(chars)}\nChapter {chapter.number}: {chapter.title}\n\n{prose[:10000]}"
+    user_prompt = f"Known characters: {json.dumps(chars)}\nChapter {chapter.number}: {chapter.title}\n\n{prose[:60000]}"
     res = await generate_with_role("state_updater", sys_prompt, user_prompt, novel_id=meta.id, chapter_id=chapter.id)
     try:
         proposed = _extract_json(res["text"])

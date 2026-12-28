@@ -14,9 +14,12 @@ from app.ai.agents.prompts import (
     auto_repair_chapter,
     delta_patch_pin,
     draft_chapter,
+    ensure_summaries,
     extract_state_deltas,
     generate_setup_questions,
     generate_story_bible,
+    plan_beats,
+    revise_chapter,
     run_critic_pass,
     run_editorial_pass,
     run_rehearsal,
@@ -24,6 +27,8 @@ from app.ai.agents.prompts import (
     run_subtext_primer,
 )
 from app.ai.cost import estimate_run_cost, summarize_spend
+from app.ai.presets import PRESETS, apply_preset, routing_is_untouched
+from app.ai.prose import tokens_for_words
 from app.ai.router import (
     AIProviderError,
     _normalize_base_url,
@@ -55,6 +60,7 @@ from app.models.schemas import (
     ReleaseConfig,
     ReviewPin,
     RoleRouting,
+    SceneCard,
     Storyboard,
     StyleSheet,
     TimelineData,
@@ -124,6 +130,16 @@ def _resolve_novel_store(novel_id: str) -> NovelFileStore:
     raise HTTPException(status_code=404, detail=f"Novel '{novel_id}' not found")
 
 
+def _commit_chapter(store: NovelFileStore, chapter: ChapterCard) -> None:
+    """Writes one chapter card onto a fresh storyboard.
+
+    Model calls take minutes; saving the board loaded before them would undo edits made meanwhile.
+    """
+    sb = store.load_storyboard()
+    sb.chapters = [chapter if c.id == chapter.id else c for c in sb.chapters]
+    store.save_storyboard(sb)
+
+
 def _get_chapter(store: NovelFileStore, chapter_id: str) -> tuple[Storyboard, ChapterCard]:
     sb = store.load_storyboard()
     ch = next((c for c in sb.chapters if c.id == chapter_id), None)
@@ -163,6 +179,7 @@ class SettingsPatch(BaseModel):
 @router.put("/settings")
 async def update_settings(payload: SettingsPatch) -> dict[str, Any]:
     cfg = load_settings()
+    added_keys: list[str] = []
     if payload.providers:
         for pid, pdata in payload.providers.items():
             existing = cfg.providers.get(pid)
@@ -173,6 +190,8 @@ async def update_settings(payload: SettingsPatch) -> dict[str, Any]:
                     # A saved key belongs to the address it was saved for.
                     existing.api_key = ""
                 if new_key:
+                    if new_key != existing.api_key:
+                        added_keys.append(pid)
                     existing.api_key = new_key
                 for k in ("name", "kind", "base_url", "default_model", "enabled"):
                     if k in pdata and pdata[k] is not None:
@@ -189,8 +208,14 @@ async def update_settings(payload: SettingsPatch) -> dict[str, Any]:
         cfg.per_chapter_spend_cap_usd = max(0.0, payload.per_chapter_spend_cap_usd)
     if payload.active_novel_id is not None:
         cfg.active_novel_id = payload.active_novel_id
+    # A writer who pastes one cloud key should not also have to route five roles.
+    auto_routed = next((pid for pid in added_keys if pid in PRESETS), None)
+    if auto_routed and routing_is_untouched(cfg):
+        apply_preset(cfg, auto_routed)
+    else:
+        auto_routed = None
     save_settings(cfg)
-    return {"settings": mask_settings(cfg), "spend": summarize_spend(cfg)}
+    return {"settings": mask_settings(cfg), "spend": summarize_spend(cfg), "auto_routed": auto_routed}
 
 
 @router.get("/providers/ollama/detect")
@@ -1096,7 +1121,8 @@ class DraftBody(BaseModel):
 @router.post("/novels/{novel_id}/ai/draft/{chapter_id}")
 async def ai_draft(novel_id: str, chapter_id: str, body: DraftBody) -> dict[str, Any]:
     store = _resolve_novel_store(novel_id)
-    sb, ch = _get_chapter(store, chapter_id)
+    await ensure_summaries(store, _get_chapter(store, chapter_id)[1])
+    _, ch = _get_chapter(store, chapter_id)
     NovelGitRepo(store.root).commit(f"chore: safety save before AI draft Ch {ch.number}")
     try:
         res = await draft_chapter(store, ch, extra_direction=body.extra_direction, token_budget=body.token_budget)
@@ -1109,7 +1135,7 @@ async def ai_draft(novel_id: str, chapter_id: str, body: DraftBody) -> dict[str,
     if cur.strip():
         SnapshotStore(store.root).create(chapter_id, cur, label="Before AI draft")
     ch.word_count = store.save_chapter_prose(chapter_id, res["prose"], ch)
-    store.save_storyboard(sb)
+    _commit_chapter(store, ch)
     NovelGitRepo(store.root).commit(f"draft: AI draft Ch {ch.number} ({ch.word_count}w)")
     return res
 
@@ -1117,7 +1143,7 @@ async def ai_draft(novel_id: str, chapter_id: str, body: DraftBody) -> dict[str,
 @router.post("/novels/{novel_id}/ai/auto-repair/{chapter_id}")
 async def ai_auto_repair(novel_id: str, chapter_id: str) -> dict[str, Any]:
     store = _resolve_novel_store(novel_id)
-    sb, ch = _get_chapter(store, chapter_id)
+    _, ch = _get_chapter(store, chapter_id)
     prose = store.load_chapter_prose(chapter_id)
     SnapshotStore(store.root).create(chapter_id, prose, label="Before auto-repair")
     try:
@@ -1126,7 +1152,7 @@ async def ai_auto_repair(novel_id: str, chapter_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=502, detail=str(exc))
     if res["repaired"]:
         ch.word_count = store.save_chapter_prose(chapter_id, res["prose"], ch)
-        store.save_storyboard(sb)
+        _commit_chapter(store, ch)
         NovelGitRepo(store.root).commit(f"repair: auto-repair Ch {ch.number}")
     return res
 
@@ -1316,13 +1342,14 @@ async def ai_state_apply(novel_id: str, chapter_id: str, body: StateApplyBody) -
 async def ai_draft_stream(novel_id: str, chapter_id: str, body: DraftBody) -> StreamingResponse:
     """SSE endpoint emitting progress events for drafting + deterministic checks."""
     store = _resolve_novel_store(novel_id)
-    sb, ch = _get_chapter(store, chapter_id)
+    _, ch = _get_chapter(store, chapter_id)
 
     async def event_gen():
         def sse(event: str, data: dict[str, Any]) -> str:
             return f"event: {event}\ndata: {json.dumps(data)}\n\n"
 
         yield sse("status", {"stage": "compiling_context", "message": f"Compiling triggered context for Ch {ch.number}..."})
+        await ensure_summaries(store, ch)
         pkt = compile_context(store, ch, token_budget=body.token_budget)
         yield sse("context", {"total_tokens": pkt.total_tokens, "cacheable_tokens": pkt.cacheable_tokens, "hash": pkt.cacheable_prefix_hash})
         yield sse("status", {"stage": "drafting", "message": "Drafting prose with Primary Writer..."})
@@ -1331,8 +1358,13 @@ async def ai_draft_stream(novel_id: str, chapter_id: str, body: DraftBody) -> St
         except Exception as exc:
             yield sse("error", {"detail": str(exc)})
             return
-        ch.word_count = store.save_chapter_prose(chapter_id, res["prose"], ch)
-        store.save_storyboard(sb)
+        cur = store.load_chapter_prose(chapter_id)
+        if cur.strip():
+            SnapshotStore(store.root).create(chapter_id, cur, label="Before AI draft")
+        _, fresh = _get_chapter(store, chapter_id)
+        fresh.word_count = store.save_chapter_prose(chapter_id, res["prose"], fresh)
+        _commit_chapter(store, fresh)
+        ch.word_count = fresh.word_count
         NovelGitRepo(store.root).commit(f"draft: streamed AI draft Ch {ch.number} ({ch.word_count}w)")
         issues = run_regression_tests(store, only_chapter_id=chapter_id)
         style = store.load_style_sheet()
@@ -1359,18 +1391,26 @@ class PipelineBody(BaseModel):
     max_repair_passes: int = 2
     run_critic: bool = True
     critic_persona: str = "beta_reader"
+    target_words: int | None = None
+    plan_beats: bool = True
+    # Costs one more full-chapter call, so the Director opts in.
+    revise: bool = False
 
 
 @router.post("/novels/{novel_id}/ai/pipeline/{chapter_id}")
 async def ai_full_pipeline(novel_id: str, chapter_id: str, body: PipelineBody) -> dict[str, Any]:
     """Full Tolstoy multi-agent harness: Subtext -> Draft -> Deterministic Checks -> Auto-Repair Loop -> Critic."""
     store = _resolve_novel_store(novel_id)
-    sb, ch = _get_chapter(store, chapter_id)
+    _, ch = _get_chapter(store, chapter_id)
+    memory_cost = await ensure_summaries(store, ch)
+    _, ch = _get_chapter(store, chapter_id)
     NovelGitRepo(store.root).commit(f"chore: safety save before harness pipeline Ch {ch.number}")
 
     trace: list[dict[str, Any]] = []
-    total_cost = 0.0
+    total_cost = memory_cost
     subtext_card = ""
+    if memory_cost:
+        trace.append({"stage": "story_memory", "status": "ok", "cost_usd": memory_cost})
 
     # 1. Subtext primer
     if body.include_subtext:
@@ -1382,12 +1422,30 @@ async def ai_full_pipeline(novel_id: str, chapter_id: str, body: PipelineBody) -
         except Exception as exc:
             trace.append({"stage": "subtext_primer", "status": "skipped", "detail": str(exc)})
 
+    # 1b. Expand a bare brief into scene cards
+    target = body.target_words or store.load_metadata().target_chapter_words
+    beats: list[SceneCard] = []
+    if body.plan_beats and not ch.scenes and ch.brief.strip():
+        try:
+            beats, beat_cost = await plan_beats(store, ch, target)
+            total_cost += beat_cost
+            trace.append({"stage": "beat_plan", "status": "ok" if beats else "unusable reply", "cost_usd": beat_cost})
+        except Exception as exc:  # noqa: BLE001
+            trace.append({"stage": "beat_plan", "status": "skipped", "detail": str(exc)})
+
     # 2. Primary Writer draft
     combined_dir = body.extra_direction
     if subtext_card:
         combined_dir = f"SUBTEXT PRIMER:\n{subtext_card}\n\n{combined_dir}".strip()
     try:
-        draft_res = await draft_chapter(store, ch, extra_direction=combined_dir, token_budget=body.token_budget)
+        draft_res = await draft_chapter(
+            store,
+            ch,
+            extra_direction=combined_dir,
+            token_budget=body.token_budget,
+            target_words=target,
+            scenes=beats or None,
+        )
     except AIProviderError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
@@ -1398,13 +1456,18 @@ async def ai_full_pipeline(novel_id: str, chapter_id: str, body: PipelineBody) -
     trace.append(
         {
             "stage": "draft",
-            "status": "ok",
+            "status": "cut off at token limit" if draft_res.get("truncated") else "ok",
             "model": draft_res.get("model", ""),
             "context_tokens": draft_res.get("context_tokens", 0),
             "cacheable_tokens": draft_res.get("cacheable_tokens", 0),
             "cost_usd": draft_res.get("cost_usd", 0.0),
         }
     )
+
+    # Reload: the Director may have edited the card while the model was writing.
+    _, ch = _get_chapter(store, chapter_id)
+    if beats and not ch.scenes:
+        ch.scenes = beats
 
     cur = store.load_chapter_prose(chapter_id)
     if cur.strip():
@@ -1420,22 +1483,20 @@ async def ai_full_pipeline(novel_id: str, chapter_id: str, body: PipelineBody) -
         if not reg_issues and ai_res["score"] < 20:
             trace.append({"stage": f"check_pass_{p_idx + 1}", "status": "pass", "ai_tell_score": ai_res["score"], "regression_issues": 0})
             break
-        rep = await auto_repair_chapter(store, ch, prose)
+        try:
+            rep = await auto_repair_chapter(store, ch, prose)
+        except Exception as exc:  # noqa: BLE001
+            trace.append({"stage": f"auto_repair_{p_idx + 1}", "status": "skipped", "detail": str(exc)})
+            break
         if not rep.get("repaired"):
+            total_cost += float(rep.get("cost_usd", 0.0))
+            trace.append({"stage": f"auto_repair_{p_idx + 1}", "status": rep.get("reason", "rejected"), "cost_usd": rep.get("cost_usd", 0.0)})
             break
         prose = rep["prose"]
         repair_passes_run += 1
         total_cost += float(rep.get("cost_usd", 0.0))
         ch.word_count = store.save_chapter_prose(chapter_id, prose, ch)
         trace.append({"stage": f"auto_repair_{p_idx + 1}", "status": "repaired", "issues_addressed": rep.get("issues_addressed", 0), "cost_usd": rep.get("cost_usd", 0.0)})
-
-    final_reg = run_regression_tests(store, only_chapter_id=chapter_id)
-    final_ai = detect_ai_tells(prose, style.banned_cliches, style.max_em_dashes_per_1000_words)
-    final_plugin = run_plugin_linters(prose)
-    ch.ai_tell_score = final_ai["score"]
-    ch.regression_issues = len(final_reg)
-    ch.regression_status = "fail" if any(i.severity == "error" for i in final_reg) else ("warn" if final_reg else "pass")
-    store.save_storyboard(sb)
 
     # 4. Optional critic critique
     critique = ""
@@ -1447,6 +1508,27 @@ async def ai_full_pipeline(novel_id: str, chapter_id: str, body: PipelineBody) -
             trace.append({"stage": "critic", "persona": body.critic_persona, "status": "ok", "cost_usd": cr.get("cost_usd", 0.0)})
         except Exception as exc:
             trace.append({"stage": "critic", "status": "skipped", "detail": str(exc)})
+
+    # 5. Optional revision against the critique
+    if body.revise and critique:
+        try:
+            rev = await revise_chapter(store, ch, prose, critique)
+            total_cost += float(rev.get("cost_usd", 0.0))
+            if rev["repaired"]:
+                SnapshotStore(store.root).create(chapter_id, prose, label="Before revision")
+                prose = rev["prose"]
+                ch.word_count = store.save_chapter_prose(chapter_id, prose, ch)
+            trace.append({"stage": "revision", "status": "ok" if rev["repaired"] else rev["reason"], "cost_usd": rev.get("cost_usd", 0.0)})
+        except Exception as exc:  # noqa: BLE001
+            trace.append({"stage": "revision", "status": "skipped", "detail": str(exc)})
+
+    final_reg = run_regression_tests(store, only_chapter_id=chapter_id)
+    final_ai = detect_ai_tells(prose, style.banned_cliches, style.max_em_dashes_per_1000_words)
+    final_plugin = run_plugin_linters(prose)
+    ch.ai_tell_score = final_ai["score"]
+    ch.regression_issues = len(final_reg)
+    ch.regression_status = "fail" if any(i.severity == "error" for i in final_reg) else ("warn" if final_reg else "pass")
+    _commit_chapter(store, ch)
 
     SnapshotStore(store.root).create(chapter_id, prose, label=f"Harness pipeline ({repair_passes_run} repairs)")
     NovelGitRepo(store.root).commit(f"pipeline: Ch {ch.number} ({ch.word_count}w, {repair_passes_run} repairs)")
@@ -1467,6 +1549,28 @@ async def ai_full_pipeline(novel_id: str, chapter_id: str, body: PipelineBody) -
     }
 
 
+def _parse_chat_reply(raw: str, has_manuscript: bool) -> tuple[str, str | None]:
+    """Splits the co-author's JSON into (note, new manuscript or None).
+
+    A reply that is not the agreed JSON never replaces existing prose: it is as likely
+    to be an answer to a question as a chapter.
+    """
+    start, end = raw.find("{"), raw.rfind("}")
+    if start != -1 and end > start:
+        try:
+            # Small models put real newlines inside JSON strings; strict=False accepts them.
+            parsed = json.loads(raw[start : end + 1], strict=False)
+        except ValueError:
+            parsed = None
+        if isinstance(parsed, dict) and "reply" in parsed:
+            reply = str(parsed.get("reply") or "").strip() or "Updated the manuscript."
+            draft = parsed.get("draft")
+            return reply, draft.strip() if isinstance(draft, str) and draft.strip() else None
+    if not has_manuscript and len(raw.split()) > 150 and not raw.startswith(("{", "```")):
+        return "I drafted that directly into the manuscript on the right.", raw
+    return raw, None
+
+
 class ChapterChatBody(BaseModel):
     message: str
     history: list[dict[str, str]] = []
@@ -1480,7 +1584,8 @@ async def ai_chapter_chat(novel_id: str, chapter_id: str, body: ChapterChatBody)
     from app.ai.router import generate_with_role
 
     store = _resolve_novel_store(novel_id)
-    sb, ch = _get_chapter(store, chapter_id)
+    await ensure_summaries(store, _get_chapter(store, chapter_id)[1])
+    _, ch = _get_chapter(store, chapter_id)
     pkt = compile_context(store, ch, token_budget=body.token_budget)
     current_prose = body.prose if body.prose else store.load_chapter_prose(chapter_id)
 
@@ -1512,41 +1617,24 @@ async def ai_chapter_chat(novel_id: str, chapter_id: str, body: ChapterChatBody)
             novel_id=novel_id,
             chapter_id=chapter_id,
             cached_tokens=pkt.cacheable_tokens,
+            # The reply carries the whole chapter back, so size it to the chapter.
+            max_tokens=tokens_for_words(len(current_prose.split()) + store.load_metadata().target_chapter_words),
         )
     except AIProviderError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc))
 
-    raw = res["text"].strip()
-    reply = raw
-    new_draft: str | None = None
-    try:
-        cleaned = raw
-        m = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", cleaned, re.DOTALL)
-        if m:
-            cleaned = m.group(1)
-        else:
-            s, e = cleaned.find("{"), cleaned.rfind("}")
-            if s != -1 and e > s:
-                cleaned = cleaned[s : e + 1]
-        parsed = json.loads(cleaned)
-        if isinstance(parsed, dict) and "reply" in parsed:
-            reply = str(parsed.get("reply", "")).strip() or "Updated the manuscript."
-            d = parsed.get("draft")
-            if isinstance(d, str) and d.strip():
-                new_draft = d.strip()
-    except Exception:
-        # If the model returned raw prose directly, treat as draft when long enough
-        if len(raw.split()) > 60:
-            new_draft = raw
-            reply = "I drafted that directly into the manuscript on the right."
+    reply, new_draft = _parse_chat_reply(res["text"].strip(), has_manuscript=bool(current_prose.strip()))
+    if res.get("truncated") and new_draft is not None:
+        reply = "The model ran out of room, so I left your manuscript unchanged. Ask for one section at a time."
+        new_draft = None
 
     if new_draft is not None:
         if current_prose.strip():
             SnapshotStore(store.root).create(chapter_id, current_prose, label="Before AI chat edit")
         ch.word_count = store.save_chapter_prose(chapter_id, new_draft, ch)
-        store.save_storyboard(sb)
+        _commit_chapter(store, ch)
         NovelGitRepo(store.root).commit(f"chat: AI draft Ch {ch.number} ({ch.word_count}w)")
 
     return {
